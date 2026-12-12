@@ -1,0 +1,356 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "Artist Account",
+      "description": "Private artist registration profile isolating PII email from public gallery documents.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "artistName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "primaryRoomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isFounder": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "artistName", "primaryRoomId", "isFounder", "createdAt", "updatedAt"]
+    },
+    "ArtistRoom": {
+      "title": "Artist Gallery Room",
+      "description": "360-degree virtual exhibition chamber owned by a single registered artist.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ownerHandle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "artistName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "roomTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "curatorialStatement": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1500
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "isExclusiveSanctum": {
+          "type": "boolean"
+        },
+        "aesthetic": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "ownerHandle",
+        "artistName",
+        "roomTitle",
+        "subtitle",
+        "curatorialStatement",
+        "isPublic",
+        "isExclusiveSanctum",
+        "aesthetic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Artwork": {
+      "title": "Catalogued Artifact",
+      "description": "Wall collage, video installation, or 3D pedestal sculpture installed inside an artist's gallery room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["collage", "video", "sculpture-3d", "installation"]
+        },
+        "placement": {
+          "type": "string",
+          "enum": ["wall", "pedestal"]
+        },
+        "accessionNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "year": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "medium": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "dimensions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "artistNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 750000
+        },
+        "wing": {
+          "type": "string",
+          "enum": ["ultramarine-sanctum", "obsidian-hall", "nocturne-cuts", "midnight-analog"]
+        },
+        "frameStyle": {
+          "type": "string",
+          "enum": ["antique-brass", "shou-sugi-ban", "matte-obsidian", "backlit-floating"]
+        },
+        "matStyle": {
+          "type": "string",
+          "enum": ["none", "cream", "charcoal"]
+        },
+        "spotlightIntensity": {
+          "type": "number"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "ownerUid",
+        "kind",
+        "placement",
+        "accessionNumber",
+        "title",
+        "artist",
+        "year",
+        "medium",
+        "dimensions",
+        "artistNote",
+        "imageUrl",
+        "wing",
+        "frameStyle",
+        "matStyle",
+        "spotlightIntensity",
+        "isPublic",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GuestbookEntry": {
+      "title": "Visitor Ledger Entry",
+      "description": "Public curatorial note recorded in the exhibition visitor ledger.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "favoriteArtworkTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140
+        },
+        "roomTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "authorUid", "author", "message", "isPublic", "createdAt"]
+    },
+    "ExhibitionConfig": {
+      "title": "Exhibition Foyer Metadata",
+      "description": "Main foyer title, subtitle, and institutional curatorial statement managed by founder sinvesintra.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "curatorialStatement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "curatorCredit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "seasonLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "subtitle",
+        "curatorialStatement",
+        "curatorCredit",
+        "seasonLabel",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Registered artist private profile containing email and primary gallery room ID."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ArtistRoom" },
+      "description": "Exhibition gallery chambers with custom naming, architectural finishes, and strict ownerUid ownership. room-collective (Ultramarine Sanctum) is exclusively reserved for sinvesintra."
+    },
+    "/artworks/{artworkId}": {
+      "schema": { "$ref": "#/entities/Artwork" },
+      "description": "Catalogued artworks belonging to a specific roomId, protected by Master Gate checks against the parent room."
+    },
+    "/guestbook/{entryId}": {
+      "schema": { "$ref": "#/entities/GuestbookEntry" },
+      "description": "Publicly readable visitor ledger entries written by verified signed-in users."
+    },
+    "/exhibition/{configId}": {
+      "schema": { "$ref": "#/entities/ExhibitionConfig" },
+      "description": "Global exhibition foyer copy controlled by founder sinvesintra."
+    }
+  }
+}

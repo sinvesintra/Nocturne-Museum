@@ -1,0 +1,6 @@
+{
+  "name": "After Hours: Fragments & Friends",
+  "description": "An atmospheric, nocturnal virtual art museum exhibiting a curated collection of digital collages by friends.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

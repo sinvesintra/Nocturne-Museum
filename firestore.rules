@@ -1,0 +1,352 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSinvesintra() {
+      return isVerifiedUser() && request.auth.token.email == 'sinvesintra@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHexOrEmpty(val) {
+      return val is string && val.size() <= 20;
+    }
+
+    function isValidUserDoc(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'artistName', 'primaryRoomId', 'isFounder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'artistName', 'primaryRoomId', 'isFounder', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 80
+        && isValidId(data.primaryRoomId)
+        && data.isFounder is bool
+        && (data.isFounder == false || isSinvesintra())
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAesthetic(aes) {
+      return aes is map
+        && aes.keys().hasAll([
+          'presetId', 'wallColor', 'floorColor', 'accentColor', 'secondaryAccentColor',
+          'wallPattern', 'floorFinish', 'seatingStyle', 'showColumns', 'ceilingRig',
+          'floatingMotes', 'fogDensity'
+        ])
+        && aes.keys().hasOnly([
+          'presetId', 'wallColor', 'floorColor', 'accentColor', 'secondaryAccentColor',
+          'wallPattern', 'floorFinish', 'seatingStyle', 'showColumns', 'ceilingRig',
+          'floatingMotes', 'fogDensity'
+        ])
+        && aes.presetId is string && aes.presetId.size() >= 1 && aes.presetId.size() <= 64
+        && isValidHexOrEmpty(aes.wallColor)
+        && isValidHexOrEmpty(aes.floorColor)
+        && isValidHexOrEmpty(aes.accentColor)
+        && isValidHexOrEmpty(aes.secondaryAccentColor)
+        && aes.wallPattern in [
+          'plain-matte', 'sacred-geometry', 'halftone-grid', 'venetian-plaster', 'vertical-fluting',
+          'gothic-tracery', 'vampire-damask', 'renaissance-fresco', 'baroque-boiserie',
+          'raw-brutalist', 'shou-sugi-ban'
+        ]
+        && aes.floorFinish in [
+          'matte-gallery-concrete', 'pale-gallery-oak',
+          'honed-slate', 'mirror-obsidian', 'terrazzo-fleck',
+          'gothic-flagstone', 'vampire-crimson-carpet', 'renaissance-checkered',
+          'versailles-parquet', 'nero-marquina', 'brutalist-concrete'
+        ]
+        && aes.seatingStyle in ['octagonal-benches', 'linear-benches', 'minimal-none']
+        && aes.showColumns is bool
+        && aes.ceilingRig in ['oculus-ring', 'track-beams', 'suspended-halos']
+        && aes.floatingMotes is bool
+        && aes.fogDensity is number && aes.fogDensity >= 0.002 && aes.fogDensity <= 0.05;
+    }
+
+    function isValidRoomDoc(data, roomId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerHandle', 'artistName', 'roomTitle',
+          'subtitle', 'curatorialStatement', 'isPublic', 'isExclusiveSanctum',
+          'aesthetic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerHandle', 'artistName', 'roomTitle',
+          'subtitle', 'curatorialStatement', 'isPublic', 'isExclusiveSanctum',
+          'aesthetic', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == roomId && isValidId(data.id)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerHandle is string && data.ownerHandle.size() >= 1 && data.ownerHandle.size() <= 80
+        && data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 80
+        && data.roomTitle is string && data.roomTitle.size() >= 1 && data.roomTitle.size() <= 120
+        && data.subtitle is string && data.subtitle.size() <= 200
+        && data.curatorialStatement is string && data.curatorialStatement.size() <= 1500
+        && data.isPublic is bool
+        && data.isExclusiveSanctum is bool
+        && isValidAesthetic(data.aesthetic)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArtworkDoc(data, artworkId) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'ownerUid', 'kind', 'placement', 'accessionNumber',
+          'title', 'artist', 'year', 'medium', 'dimensions', 'artistNote',
+          'imageUrl', 'wing', 'frameStyle', 'matStyle', 'spotlightIntensity',
+          'isPublic', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'ownerUid', 'kind', 'placement', 'accessionNumber',
+          'title', 'artist', 'year', 'medium', 'dimensions', 'artistNote',
+          'imageUrl', 'videoUrl', 'videoPreset', 'modelUrl', 'sculpturePreset',
+          'hasVitrine', 'accentColor', 'wing', 'frameStyle', 'matStyle',
+          'spotlightIntensity', 'aspectRatio', 'isPublic', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == artworkId && isValidId(data.id)
+        && isValidId(data.roomId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.kind in ['collage', 'video', 'sculpture-3d', 'installation']
+        && data.placement in ['wall', 'pedestal']
+        && data.accessionNumber is string && data.accessionNumber.size() >= 1 && data.accessionNumber.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 100
+        && data.year is string && data.year.size() >= 1 && data.year.size() <= 20
+        && data.medium is string && data.medium.size() >= 1 && data.medium.size() <= 300
+        && data.dimensions is string && data.dimensions.size() >= 1 && data.dimensions.size() <= 120
+        && data.artistNote is string && data.artistNote.size() <= 2000
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 750000
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 750000))
+        && (!('videoPreset' in data) || (data.videoPreset is string && data.videoPreset.size() <= 40))
+        && (!('modelUrl' in data) || (data.modelUrl is string && data.modelUrl.size() <= 750000))
+        && (!('sculpturePreset' in data) || (data.sculpturePreset is string && data.sculpturePreset.size() <= 40))
+        && (!('hasVitrine' in data) || data.hasVitrine is bool)
+        && (!('accentColor' in data) || isValidHexOrEmpty(data.accentColor))
+        && data.wing in ['ultramarine-sanctum', 'obsidian-hall', 'nocturne-cuts', 'midnight-analog']
+        && data.frameStyle in ['antique-brass', 'shou-sugi-ban', 'matte-obsidian', 'backlit-floating']
+        && data.matStyle in ['none', 'cream', 'charcoal']
+        && data.spotlightIntensity is number && data.spotlightIntensity >= 0.3 && data.spotlightIntensity <= 1.5
+        && (!('aspectRatio' in data) || data.aspectRatio in ['portrait', 'landscape', 'square'])
+        && data.isPublic is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuestbookDoc(data, entryId) {
+      return data.keys().hasAll(['id', 'authorUid', 'author', 'message', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'authorUid', 'author', 'message', 'favoriteArtworkTitle',
+          'roomTitle', 'isPublic', 'createdAt'
+        ])
+        && data.id is string && data.id == entryId && isValidId(data.id)
+        && data.authorUid is string && data.authorUid == request.auth.uid
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+        && (!('favoriteArtworkTitle' in data) || (data.favoriteArtworkTitle is string && data.favoriteArtworkTitle.size() <= 140))
+        && (!('roomTitle' in data) || (data.roomTitle is string && data.roomTitle.size() <= 120))
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExhibitionDoc(data) {
+      return data.keys().hasAll([
+          'title', 'subtitle', 'curatorialStatement', 'curatorCredit', 'seasonLabel', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'subtitle', 'curatorialStatement', 'curatorCredit', 'seasonLabel', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 240
+        && data.curatorialStatement is string && data.curatorialStatement.size() >= 1 && data.curatorialStatement.size() <= 2000
+        && data.curatorCredit is string && data.curatorCredit.size() >= 1 && data.curatorCredit.size() <= 160
+        && data.seasonLabel is string && data.seasonLabel.size() >= 1 && data.seasonLabel.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function canWriteRoom(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId))
+        && (
+          roomId == 'room-collective'
+            || get(/databases/$(database)/documents/rooms/$(roomId)).data.isExclusiveSanctum == true
+            ? isSinvesintra()
+            : (
+                get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerUid == request.auth.uid
+                || isSinvesintra()
+              )
+        );
+    }
+
+    // 1. Artist Private Accounts (Strict PII isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSinvesintra());
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserDoc(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserDoc(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['artistName', 'primaryRoomId', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().isFounder == existing().isFounder
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 2. Gallery Rooms (Publicly browseable exhibition rooms, strictly owner-gated mutations)
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId)
+        && (
+          resource == null
+          || existing().isPublic == true
+          || (isSignedIn() && (existing().ownerUid == request.auth.uid || isSinvesintra()))
+        );
+      allow list: if existing().isPublic == true
+        || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidRoomDoc(incoming(), roomId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (roomId != 'room-collective'
+            && incoming().isExclusiveSanctum == false
+            && !incoming().roomTitle.matches('(?i).*ultramarine\\s+sanctum.*'))
+          || isSinvesintra()
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(roomId)
+        && isValidRoomDoc(incoming(), roomId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerHandle', 'artistName', 'roomTitle', 'subtitle',
+          'curatorialStatement', 'isPublic', 'aesthetic', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().isExclusiveSanctum == existing().isExclusiveSanctum
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (roomId == 'room-collective' || existing().isExclusiveSanctum == true)
+            ? isSinvesintra()
+            : (
+                (existing().ownerUid == request.auth.uid || isSinvesintra())
+                && (!incoming().roomTitle.matches('(?i).*ultramarine\\s+sanctum.*') || isSinvesintra())
+              )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(roomId)
+        && roomId != 'room-collective'
+        && existing().isExclusiveSanctum == false
+        && (existing().ownerUid == request.auth.uid || isSinvesintra());
+    }
+
+    // 3. Artworks (Publicly viewable, strictly gated against parent room ownership)
+    match /artworks/{artworkId} {
+      allow get: if isValidId(artworkId)
+        && (
+          resource == null
+          || existing().isPublic == true
+          || (isSignedIn() && (existing().ownerUid == request.auth.uid || isSinvesintra()))
+        );
+      allow list: if existing().isPublic == true
+        || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(artworkId)
+        && isValidArtworkDoc(incoming(), artworkId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canWriteRoom(incoming().roomId);
+      allow update: if isVerifiedUser()
+        && isValidId(artworkId)
+        && isValidArtworkDoc(incoming(), artworkId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'roomId', 'kind', 'placement', 'title', 'artist', 'year',
+          'medium', 'dimensions', 'artistNote', 'imageUrl', 'videoUrl',
+          'videoPreset', 'modelUrl', 'sculpturePreset', 'hasVitrine',
+          'accentColor', 'wing', 'frameStyle', 'matStyle',
+          'spotlightIntensity', 'aspectRatio', 'isPublic', 'sortOrder', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().accessionNumber == existing().accessionNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().ownerUid == request.auth.uid || isSinvesintra())
+        && canWriteRoom(existing().roomId)
+        && (incoming().roomId == existing().roomId || canWriteRoom(incoming().roomId));
+      allow delete: if isVerifiedUser()
+        && isValidId(artworkId)
+        && (existing().ownerUid == request.auth.uid || isSinvesintra())
+        && canWriteRoom(existing().roomId);
+    }
+
+    // 4. Visitor Ledger (Publicly readable, verified signed-in authors)
+    match /guestbook/{entryId} {
+      allow get: if isValidId(entryId)
+        && (resource == null || existing().isPublic == true);
+      allow list: if existing().isPublic == true;
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidGuestbookDoc(incoming(), entryId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && (existing().authorUid == request.auth.uid || isSinvesintra());
+    }
+
+    // 5. Exhibition Foyer Config (Managed by founder sinvesintra)
+    match /exhibition/{configId} {
+      allow get: if configId == 'main';
+      allow list: if false;
+      allow create, update: if isSinvesintra()
+        && configId == 'main'
+        && isValidExhibitionDoc(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 6. SDK Connection Health Check
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+  }
+}

@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-abyss: #02030D;
+  --color-cobalt-wall: #04093B;
+  --color-ultramarine: #0B19B8;
+  --color-electric-cobalt: #2D4BFF;
+  --color-moon-ivory: #E4ECFA;
+  --color-slate-mist: #7F92BA;
+  --color-lichen-silver: #A8C9B8;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #02030D;
+    color: #E4ECFA;
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Deep abyssal ultramarine gallery plaster gradient */
+.gallery-plaster {
+  background-color: #02030D;
+  background-image:
+    radial-gradient(ellipse 65% 58% at 50% 18%, rgba(16, 36, 204, 0.28) 0%, rgba(5, 11, 74, 0.22) 48%, transparent 82%),
+    linear-gradient(180deg, #040833 0%, #020416 62%, #01020A 100%);
+}
+
+/* Hide native scrollbar while preserving scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Sleek indigo-dark scrollbar for drawers */
+.museum-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.museum-scroll::-webkit-scrollbar-track {
+  background: #02030D;
+}
+.museum-scroll::-webkit-scrollbar-thumb {
+  background: rgba(127, 146, 186, 0.28);
+  border-radius: 3px;
+}
+.museum-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(45, 75, 255, 0.65);
+}
+
+/* Deep museum ambient occlusion frame shadow */
+.frame-ao-shadow {
+  box-shadow:
+    0 4px 14px rgba(0, 1, 8, 0.78),
+    0 18px 44px rgba(1, 3, 20, 0.85),
+    0 42px 90px rgba(0, 1, 10, 0.92);
+}
+
+.frame-ao-shadow-light {
+  box-shadow:
+    0 2px 8px rgba(20, 20, 24, 0.08),
+    0 14px 32px rgba(20, 20, 24, 0.12);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
