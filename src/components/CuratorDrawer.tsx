@@ -88,6 +88,11 @@ interface CuratorDrawerProps {
   onImportBundle: (bundle: MuseumExportBundle) => void;
   onResetDefault: () => void;
   onSetEditingArtwork: (artwork: Artwork | null) => void;
+  onTransferRoomOwnership?: (
+    roomId: string,
+    newOwnerUid: string,
+    newOwnerHandle: string
+  ) => Promise<void>;
 }
 
 const ARTIFACT_KINDS: {
@@ -220,6 +225,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   onImportBundle,
   onResetDefault,
   onSetEditingArtwork,
+  onTransferRoomOwnership,
 }) => {
   const isFounder = isFounderUser(currentUser);
   const editableRooms = useMemo(
@@ -235,6 +241,10 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
+
+  const [transferNewUid, setTransferNewUid] = useState('');
+  const [transferNewHandle, setTransferNewHandle] = useState('');
+  const [transferringOwnership, setTransferringOwnership] = useState(false);
 
   // Artifact compose form state
   const [kind, setKind] = useState<ArtifactKind>('collage');
@@ -2690,6 +2700,100 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                             <span>Decommission Wing</span>
                           </button>
                         )}
+                    </div>
+                  )}
+
+                  {!creatingRoom && canEditActiveRoom && onTransferRoomOwnership && (
+                    <div
+                      className="border-t pt-6 mt-6 space-y-4"
+                      style={{ borderColor: palette.border }}
+                    >
+                      <h3
+                        className="text-[11px] uppercase tracking-[0.18em]"
+                        style={{ color: palette.secondaryAccent }}
+                      >
+                        Transfer Gallery Ownership
+                      </h3>
+                      <p
+                        className="text-xs leading-relaxed"
+                        style={{ color: palette.mutedText }}
+                      >
+                        Transfer ownership of this gallery wing (and its associated artworks) to another artist by specifying their Firebase UID and handle.
+                      </p>
+                      <div className="space-y-3">
+                        <div>
+                          <label
+                            className="block text-[10px] uppercase tracking-[0.14em] mb-1"
+                            style={{ color: palette.mutedText }}
+                          >
+                            New Owner User UID
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. abc123XYZ..."
+                            value={transferNewUid}
+                            onChange={(e) => setTransferNewUid(e.target.value)}
+                            className="w-full px-3 py-2 border text-xs"
+                            style={inputStyle}
+                          />
+                        </div>
+                        <div>
+                          <label
+                            className="block text-[10px] uppercase tracking-[0.14em] mb-1"
+                            style={{ color: palette.mutedText }}
+                          >
+                            New Owner Artist Handle / Name
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Elena Rostova"
+                            value={transferNewHandle}
+                            onChange={(e) => setTransferNewHandle(e.target.value)}
+                            className="w-full px-3 py-2 border text-xs"
+                            style={inputStyle}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={
+                            transferringOwnership ||
+                            !transferNewUid.trim() ||
+                            !transferNewHandle.trim()
+                          }
+                          onClick={async () => {
+                            if (
+                              !window.confirm(
+                                `Transfer ownership of "${activeRoom.roomTitle}" to "${transferNewHandle.trim()}"?`
+                              )
+                            )
+                              return;
+                            setTransferringOwnership(true);
+                            try {
+                              await onTransferRoomOwnership(
+                                activeRoom.id,
+                                transferNewUid.trim(),
+                                transferNewHandle.trim()
+                              );
+                              showNotice('Gallery ownership successfully transferred.');
+                              setTransferNewUid('');
+                              setTransferNewHandle('');
+                            } catch (err: any) {
+                              showNotice(`Transfer failed: ${err.message || err}`);
+                            } finally {
+                              setTransferringOwnership(false);
+                            }
+                          }}
+                          className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] disabled:opacity-50"
+                          style={{
+                            backgroundColor: palette.accent,
+                            color: palette.accentText,
+                          }}
+                        >
+                          {transferringOwnership
+                            ? 'Transferring...'
+                            : 'Transfer Ownership'}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </form>

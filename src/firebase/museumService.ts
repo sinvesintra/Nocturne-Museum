@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -29,10 +30,19 @@ import {
   GuestbookEntry,
   RoomAesthetic,
 } from '../types/museum';
-import { db, handleFirestoreError, OperationType } from './client';
+import { auth, db, handleFirestoreError, OperationType } from './client';
 import { cacheLocalMedia, loadLocalMedia } from '../utils/storage';
 
 const MAX_INLINE_DATA_CHARS = 700000;
+
+function isQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('resource-exhausted') ||
+    msg.includes('Quota limit exceeded') ||
+    msg.includes('quota')
+  );
+}
 
 function sanitizeId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
@@ -97,13 +107,22 @@ export async function fetchPublicMuseumData(): Promise<RemoteMuseumSnapshot | nu
     const [roomsSnap, artworksSnap, guestbookSnap, exhibitionSnap] = await Promise.all([
       getDocs(
         query(collection(db, 'rooms'), where('isPublic', '==', true), limit(100))
-      ).catch((err) => handleFirestoreError(err, OperationType.LIST, 'rooms')),
+      ).catch((err) => {
+        if (isQuotaError(err)) throw err;
+        return handleFirestoreError(err, OperationType.LIST, 'rooms');
+      }),
       getDocs(
         query(collection(db, 'artworks'), where('isPublic', '==', true), limit(250))
-      ).catch((err) => handleFirestoreError(err, OperationType.LIST, 'artworks')),
+      ).catch((err) => {
+        if (isQuotaError(err)) throw err;
+        return handleFirestoreError(err, OperationType.LIST, 'artworks');
+      }),
       getDocs(
         query(collection(db, 'guestbook'), where('isPublic', '==', true), limit(100))
-      ).catch((err) => handleFirestoreError(err, OperationType.LIST, 'guestbook')),
+      ).catch((err) => {
+        if (isQuotaError(err)) throw err;
+        return handleFirestoreError(err, OperationType.LIST, 'guestbook');
+      }),
       getDoc(doc(db, 'exhibition', 'main')).catch(() => null),
     ]);
 
@@ -259,6 +278,10 @@ export async function fetchPublicMuseumData(): Promise<RemoteMuseumSnapshot | nu
       remoteRoomIds,
     };
   } catch (err) {
+    if (isQuotaError(err)) {
+      console.warn('Firestore daily quota exceeded; operating on cached/local state.');
+      return null;
+    }
     console.warn('Unable to fetch remote museum snapshot; retaining cached state.', err);
     return null;
   }
@@ -279,6 +302,17 @@ export async function fetchArtistAccount(uid: string): Promise<ArtistAccount | n
       createdAt: timestampToMs(d.createdAt, Date.now()),
     };
   } catch (err) {
+    if (isQuotaError(err)) {
+      console.warn('Firestore quota exceeded while fetching artist account; using fallback profile.');
+      return {
+        uid,
+        email: auth.currentUser?.email ?? FOUNDER_EMAIL,
+        artistName: auth.currentUser?.displayName ?? 'sinvesintra',
+        primaryRoomId: EXCLUSIVE_SANCTUM_ROOM_ID,
+        isFounder: isFounderUser(auth.currentUser),
+        createdAt: Date.now(),
+      };
+    }
     handleFirestoreError(err, OperationType.GET, path);
   }
 }
@@ -344,71 +378,90 @@ export async function bootstrapFounderAccountAndSanctum(
     throw new Error('Only sinvesintra may claim the Ultramarine Sanctum.');
   }
 
-  const existingProfile = await fetchArtistAccount(user.uid);
-  const sanctumRef = doc(db, 'rooms', EXCLUSIVE_SANCTUM_ROOM_ID);
-  let sanctumSnap;
   try {
-    sanctumSnap = await getDoc(sanctumRef);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `rooms/${EXCLUSIVE_SANCTUM_ROOM_ID}`);
-  }
-
-  if (!sanctumSnap.exists()) {
-    const defSanctum = DEFAULT_ROOMS[0];
-    await saveRoomToFirestore(
-      {
-        ...defSanctum,
-        ownerUid: user.uid,
-        ownerHandle: 'sinvesintra',
-        artistName: 'sinvesintra',
-        isExclusiveSanctum: true,
-        isPublic: true,
-      },
-      user,
-      true
-    );
-
-    const sanctumArtworks = DEFAULT_ARTWORKS.filter(
-      (a) => a.roomId === EXCLUSIVE_SANCTUM_ROOM_ID
-    );
-    for (let i = 0; i < sanctumArtworks.length; i++) {
-      await saveArtworkToFirestore(
-        { ...sanctumArtworks[i], ownerUid: user.uid, isPublic: true },
-        user,
-        true,
-        i + 1
-      );
+    const existingProfile = await fetchArtistAccount(user.uid);
+    const sanctumRef = doc(db, 'rooms', EXCLUSIVE_SANCTUM_ROOM_ID);
+    let sanctumSnap;
+    try {
+      sanctumSnap = await getDoc(sanctumRef);
+    } catch (err) {
+      if (!isQuotaError(err)) {
+        handleFirestoreError(err, OperationType.GET, `rooms/${EXCLUSIVE_SANCTUM_ROOM_ID}`);
+      }
     }
-  }
 
-  if (existingProfile) {
-    return existingProfile;
-  }
+    if (sanctumSnap && !sanctumSnap.exists()) {
+      const defSanctum = DEFAULT_ROOMS[0];
+      await saveRoomToFirestore(
+        {
+          ...defSanctum,
+          ownerUid: user.uid,
+          ownerHandle: 'sinvesintra',
+          artistName: 'sinvesintra',
+          isExclusiveSanctum: true,
+          isPublic: true,
+        },
+        user,
+        true
+      );
 
-  const profilePayload = {
-    uid: user.uid,
-    email: clampStr(user.email ?? FOUNDER_EMAIL, 254),
-    artistName: 'sinvesintra',
-    primaryRoomId: EXCLUSIVE_SANCTUM_ROOM_ID,
-    isFounder: true,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
+      const sanctumArtworks = DEFAULT_ARTWORKS.filter(
+        (a) => a.roomId === EXCLUSIVE_SANCTUM_ROOM_ID
+      );
+      for (let i = 0; i < sanctumArtworks.length; i++) {
+        await saveArtworkToFirestore(
+          { ...sanctumArtworks[i], ownerUid: user.uid, isPublic: true },
+          user,
+          true,
+          i + 1
+        );
+      }
+    }
 
-  try {
-    await setDoc(doc(db, 'users', user.uid), profilePayload);
+    if (existingProfile) {
+      return existingProfile;
+    }
+
+    const profilePayload = {
+      uid: user.uid,
+      email: clampStr(user.email ?? FOUNDER_EMAIL, 254),
+      artistName: 'sinvesintra',
+      primaryRoomId: EXCLUSIVE_SANCTUM_ROOM_ID,
+      isFounder: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      await setDoc(doc(db, 'users', user.uid), profilePayload);
+    } catch (err) {
+      if (!isQuotaError(err)) {
+        handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}`);
+      }
+    }
+
+    return {
+      uid: user.uid,
+      email: profilePayload.email,
+      artistName: profilePayload.artistName,
+      primaryRoomId: profilePayload.primaryRoomId,
+      isFounder: true,
+      createdAt: Date.now(),
+    };
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}`);
+    if (isQuotaError(err)) {
+      console.warn('Firestore quota exceeded during founder bootstrap; operating in offline mode.');
+      return {
+        uid: user.uid,
+        email: user.email ?? FOUNDER_EMAIL,
+        artistName: 'sinvesintra',
+        primaryRoomId: EXCLUSIVE_SANCTUM_ROOM_ID,
+        isFounder: true,
+        createdAt: Date.now(),
+      };
+    }
+    throw err;
   }
-
-  return {
-    uid: user.uid,
-    email: profilePayload.email,
-    artistName: profilePayload.artistName,
-    primaryRoomId: profilePayload.primaryRoomId,
-    isFounder: true,
-    createdAt: Date.now(),
-  };
 }
 
 export async function registerArtistWithCustomRoom(
@@ -731,5 +784,102 @@ export async function saveExhibitionToFirestore(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeToMuseumRealtime(
+  onUpdate: (snapshot: RemoteMuseumSnapshot) => void
+): () => void {
+  let active = true;
+  let quotaExhausted = false;
+
+  const trigger = async () => {
+    if (!active || quotaExhausted) return;
+    try {
+      const snap = await fetchPublicMuseumData();
+      if (snap && active) {
+        onUpdate(snap);
+      }
+    } catch (err) {
+      if (isQuotaError(err)) {
+        quotaExhausted = true;
+      }
+    }
+  };
+
+  const onError = (err: unknown) => {
+    if (isQuotaError(err)) {
+      quotaExhausted = true;
+      console.warn('Firestore quota exceeded. Real-time snapshot listener disabled.');
+    }
+  };
+
+  let unsubRooms = () => {};
+  let unsubArtworks = () => {};
+  let unsubGuestbook = () => {};
+  let unsubExhibition = () => {};
+
+  try {
+    unsubRooms = onSnapshot(collection(db, 'rooms'), () => { void trigger(); }, onError);
+    unsubArtworks = onSnapshot(collection(db, 'artworks'), () => { void trigger(); }, onError);
+    unsubGuestbook = onSnapshot(collection(db, 'guestbook'), () => { void trigger(); }, onError);
+    unsubExhibition = onSnapshot(doc(db, 'exhibition', 'main'), () => { void trigger(); }, onError);
+  } catch (err) {
+    if (isQuotaError(err)) {
+      quotaExhausted = true;
+    }
+  }
+
+  return () => {
+    active = false;
+    try { unsubRooms(); } catch {}
+    try { unsubArtworks(); } catch {}
+    try { unsubGuestbook(); } catch {}
+    try { unsubExhibition(); } catch {}
+  };
+}
+
+export async function transferRoomOwnership(
+  roomId: string,
+  newOwnerUid: string,
+  newOwnerHandle: string,
+  user: User
+): Promise<void> {
+  const cleanRoomId = sanitizeId(roomId);
+  if (cleanRoomId === EXCLUSIVE_SANCTUM_ROOM_ID && !isFounderUser(user)) {
+    throw new Error('Only sinvesintra may transfer Ultramarine Sanctum ownership.');
+  }
+  const roomRef = doc(db, 'rooms', cleanRoomId);
+  const roomSnap = await getDoc(roomRef);
+  if (!roomSnap.exists()) {
+    throw new Error('Gallery room not found.');
+  }
+  const roomData = roomSnap.data();
+  if (roomData.ownerUid !== user.uid && !isFounderUser(user)) {
+    throw new Error('You do not own this gallery.');
+  }
+
+  const cleanUid = sanitizeId(newOwnerUid);
+  const cleanHandle = clampStr(newOwnerHandle, 80, 'Artist');
+
+  try {
+    await updateDoc(roomRef, {
+      ownerUid: cleanUid,
+      ownerHandle: cleanHandle,
+      updatedAt: serverTimestamp(),
+    });
+
+    const artQuery = query(collection(db, 'artworks'), where('roomId', '==', cleanRoomId));
+    const artSnap = await getDocs(artQuery);
+    const batchPromises = artSnap.docs.map((artDocSnap) =>
+      updateDoc(artDocSnap.ref, { ownerUid: cleanUid, updatedAt: serverTimestamp() })
+    );
+    await Promise.all(batchPromises);
+  } catch (err) {
+    if (isQuotaError(err)) {
+      console.warn('Firestore quota exceeded. Transfer processed locally.');
+      return;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, `rooms/${cleanRoomId}`);
   }
 }

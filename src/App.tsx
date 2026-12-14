@@ -55,6 +55,8 @@ import {
   saveExhibitionToFirestore,
   saveGuestbookToFirestore,
   saveRoomToFirestore,
+  subscribeToMuseumRealtime,
+  transferRoomOwnership,
 } from './firebase/museumService';
 import { TopBar } from './components/TopBar';
 import { EntranceHero } from './components/EntranceHero';
@@ -153,6 +155,7 @@ export default function App() {
     setArtworks(remote.artworks);
     setExhibition(remote.exhibition);
     setGuestbook(remote.guestbook);
+    setBootHydrated(true);
     void persistRemoteSnapshot({
       rooms: remote.rooms,
       artworks: remote.artworks,
@@ -161,11 +164,21 @@ export default function App() {
     });
   }, []);
 
+  const handleTransferOwnership = async (
+    roomId: string,
+    newOwnerUid: string,
+    newOwnerHandle: string
+  ) => {
+    if (!currentUser) return;
+    await transferRoomOwnership(roomId, newOwnerUid, newOwnerHandle, currentUser);
+    await refreshPublicMuseum();
+  };
+
   useEffect(() => {
     soundscapeEngine.setVolume(soundscapeVolume);
   }, [soundscapeVolume]);
 
-  // Hydrate cached IndexedDB state and live Firestore catalog concurrently (remote always wins)
+  // Hydrate cached IndexedDB state and live Firestore catalog concurrently, and subscribe to real-time updates
   useEffect(() => {
     let mounted = true;
     const hasSyncCache = Boolean(syncSnapshotRef.current);
@@ -189,11 +202,13 @@ export default function App() {
           })
         : Promise.resolve();
 
-    const remotePromise = refreshPublicMuseum();
+    const remotePromise = refreshPublicMuseum().then(() => {
+      if (mounted) setBootHydrated(true);
+    });
 
     if (!hasSyncCache) {
       const timeoutPromise = new Promise<void>((resolve) => {
-        window.setTimeout(resolve, 3500);
+        window.setTimeout(resolve, 2500);
       });
       void Promise.race([
         Promise.allSettled([remotePromise, localLoadPromise]),
@@ -205,19 +220,31 @@ export default function App() {
       });
     }
 
-    const onVisibilityChange = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        Date.now() - lastSyncMsRef.current > 30000
-      ) {
-        void refreshPublicMuseum();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    const unsubscribeRealtime = subscribeToMuseumRealtime((remote) => {
+      if (!mounted) return;
+      remoteAppliedRef.current = true;
+      lastSyncMsRef.current = Date.now();
+      setRooms(remote.rooms);
+      setActiveRoomId((curr) => {
+        const nextId = remote.rooms.some((r) => r.id === curr) ? curr : remote.rooms[0].id;
+        saveActiveRoomId(nextId);
+        return nextId;
+      });
+      setArtworks(remote.artworks);
+      setExhibition(remote.exhibition);
+      setGuestbook(remote.guestbook);
+      setBootHydrated(true);
+      void persistRemoteSnapshot({
+        rooms: remote.rooms,
+        artworks: remote.artworks,
+        exhibition: remote.exhibition,
+        guestbook: remote.guestbook,
+      });
+    });
 
     return () => {
       mounted = false;
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unsubscribeRealtime();
       soundscapeEngine.stop();
     };
   }, [refreshPublicMuseum]);
@@ -851,6 +878,7 @@ export default function App() {
             setCuratorDrawerOpen(true);
           }
         }}
+        onTransferRoomOwnership={handleTransferOwnership}
       />
 
       {/* Archival Visitor Ledger Drawer */}

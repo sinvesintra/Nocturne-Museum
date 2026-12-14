@@ -301,19 +301,19 @@ service cloud.firestore {
         && isValidId(roomId)
         && isValidRoomDoc(incoming(), roomId)
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'ownerHandle', 'artistName', 'roomTitle', 'subtitle',
+          'ownerUid', 'ownerHandle', 'artistName', 'roomTitle', 'subtitle',
           'curatorialStatement', 'isPublic', 'aesthetic', 'updatedAt'
         ])
         && incoming().id == existing().id
-        && incoming().ownerUid == existing().ownerUid
         && incoming().isExclusiveSanctum == existing().isExclusiveSanctum
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           (roomId == 'room-collective' || existing().isExclusiveSanctum == true)
-            ? isSinvesintra()
+            ? (isSinvesintra() && incoming().ownerUid == existing().ownerUid)
             : (
                 (existing().ownerUid == request.auth.uid || isSinvesintra())
+                && incoming().ownerUid is string && incoming().ownerUid.size() >= 1
                 && (!incoming().roomTitle.matches('(?i).*ultramarine\\s+sanctum.*') || isSinvesintra())
               )
         );
@@ -345,7 +345,7 @@ service cloud.firestore {
         && isValidId(artworkId)
         && isValidArtworkDoc(incoming(), artworkId)
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'roomId', 'kind', 'placement', 'title', 'artist', 'year',
+          'ownerUid', 'roomId', 'kind', 'placement', 'title', 'artist', 'year',
           'medium', 'dimensions', 'artistNote', 'imageUrl', 'videoUrl',
           'videoPreset', 'modelUrl', 'sculpturePreset', 'hasVitrine',
           'accentColor', 'bookCoverColor', 'bookSubtitle', 'bookChapters',
@@ -353,7 +353,6 @@ service cloud.firestore {
           'spotlightIntensity', 'displayScale', 'aspectRatio', 'isPublic', 'sortOrder', 'updatedAt'
         ])
         && incoming().id == existing().id
-        && incoming().ownerUid == existing().ownerUid
         && incoming().accessionNumber == existing().accessionNumber
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
