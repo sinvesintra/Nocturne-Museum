@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
@@ -23,13 +23,18 @@ import {
   WHITE_CUBE_AESTHETIC,
 } from './data/defaultExhibition';
 import {
+  getSavedActiveRoomId,
   loadMuseumState,
+  loadSyncMuseumState,
   normalizeLoadedArtwork,
+  persistRemoteSnapshot,
   resetMuseumToDefault,
+  saveActiveRoomId,
   saveArtworks,
   saveExhibitionConfig,
   saveGuestbook,
   saveRooms,
+  SyncCachedMuseumState,
 } from './utils/storage';
 import {
   isValidSoundscapeId,
@@ -60,11 +65,34 @@ import { GuestbookDrawer } from './components/GuestbookDrawer';
 import { ArtistAuthModal } from './components/ArtistAuthModal';
 
 export default function App() {
-  const [rooms, setRooms] = useState<ArtistRoom[]>(DEFAULT_ROOMS);
-  const [activeRoomId, setActiveRoomId] = useState<string>(DEFAULT_ROOMS[0].id);
-  const [artworks, setArtworks] = useState<Artwork[]>(DEFAULT_ARTWORKS);
-  const [exhibition, setExhibition] = useState<ExhibitionConfig>(DEFAULT_EXHIBITION);
-  const [guestbook, setGuestbook] = useState<GuestbookEntry[]>(DEFAULT_GUESTBOOK);
+  const syncSnapshotRef = useRef<SyncCachedMuseumState | null | undefined>(undefined);
+  if (syncSnapshotRef.current === undefined) {
+    syncSnapshotRef.current = loadSyncMuseumState();
+  }
+  const initialSync = syncSnapshotRef.current;
+
+  const [rooms, setRooms] = useState<ArtistRoom[]>(
+    () => initialSync?.rooms ?? DEFAULT_ROOMS
+  );
+  const [activeRoomId, setActiveRoomId] = useState<string>(() => {
+    const savedId = getSavedActiveRoomId();
+    const pool = initialSync?.rooms ?? DEFAULT_ROOMS;
+    if (savedId && pool.some((r) => r.id === savedId)) return savedId;
+    return pool[0].id;
+  });
+  const [artworks, setArtworks] = useState<Artwork[]>(
+    () => initialSync?.artworks ?? DEFAULT_ARTWORKS
+  );
+  const [exhibition, setExhibition] = useState<ExhibitionConfig>(
+    () => initialSync?.exhibition ?? DEFAULT_EXHIBITION
+  );
+  const [guestbook, setGuestbook] = useState<GuestbookEntry[]>(
+    () => initialSync?.guestbook ?? DEFAULT_GUESTBOOK
+  );
+  const [bootHydrated, setBootHydrated] = useState<boolean>(() => Boolean(initialSync));
+
+  const remoteAppliedRef = useRef(false);
+  const lastSyncMsRef = useRef(0);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [artistAccount, setArtistAccount] = useState<ArtistAccount | null>(null);
@@ -113,32 +141,83 @@ export default function App() {
 
   const refreshPublicMuseum = useCallback(async () => {
     const remote = await fetchPublicMuseumData();
+    if (!remote) return;
+    remoteAppliedRef.current = true;
+    lastSyncMsRef.current = Date.now();
     setRooms(remote.rooms);
-    setActiveRoomId((curr) =>
-      remote.rooms.some((r) => r.id === curr) ? curr : remote.rooms[0].id
-    );
+    setActiveRoomId((curr) => {
+      const nextId = remote.rooms.some((r) => r.id === curr) ? curr : remote.rooms[0].id;
+      saveActiveRoomId(nextId);
+      return nextId;
+    });
     setArtworks(remote.artworks);
     setExhibition(remote.exhibition);
     setGuestbook(remote.guestbook);
+    void persistRemoteSnapshot({
+      rooms: remote.rooms,
+      artworks: remote.artworks,
+      exhibition: remote.exhibition,
+      guestbook: remote.guestbook,
+    });
   }, []);
 
   useEffect(() => {
     soundscapeEngine.setVolume(soundscapeVolume);
   }, [soundscapeVolume]);
 
-  // Hydrate initial state from IndexedDB & live Firestore exhibition catalog
+  // Hydrate cached IndexedDB state and live Firestore catalog concurrently (remote always wins)
   useEffect(() => {
     let mounted = true;
-    void loadMuseumState().then((localState) => {
-      if (!mounted) return;
-      setRooms(localState.rooms);
-      setArtworks(localState.artworks);
-      setExhibition(localState.exhibition);
-      setGuestbook(localState.guestbook);
-      void refreshPublicMuseum();
-    });
+    const hasSyncCache = Boolean(syncSnapshotRef.current);
+    const hasSyncArtworks = Boolean(syncSnapshotRef.current?.artworks);
+
+    const localLoadPromise =
+      !hasSyncCache || !hasSyncArtworks
+        ? loadMuseumState().then((localState) => {
+            if (!mounted || remoteAppliedRef.current) return;
+            if (!hasSyncCache) {
+              setRooms(localState.rooms);
+              setActiveRoomId((curr) =>
+                localState.rooms.some((r) => r.id === curr) ? curr : localState.rooms[0].id
+              );
+              setExhibition(localState.exhibition);
+              setGuestbook(localState.guestbook);
+            }
+            if (!hasSyncArtworks) {
+              setArtworks(localState.artworks);
+            }
+          })
+        : Promise.resolve();
+
+    const remotePromise = refreshPublicMuseum();
+
+    if (!hasSyncCache) {
+      const timeoutPromise = new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 3500);
+      });
+      void Promise.race([
+        Promise.allSettled([remotePromise, localLoadPromise]),
+        timeoutPromise,
+      ]).then(() => {
+        if (mounted) {
+          setBootHydrated(true);
+        }
+      });
+    }
+
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastSyncMsRef.current > 30000
+      ) {
+        void refreshPublicMuseum();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
       mounted = false;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       soundscapeEngine.stop();
     };
   }, [refreshPublicMuseum]);
@@ -190,7 +269,14 @@ export default function App() {
   const effectiveActiveRoom = useMemo(
     () =>
       whiteGalleryMode
-        ? { ...activeRoom, aesthetic: WHITE_CUBE_AESTHETIC }
+        ? {
+            ...activeRoom,
+            aesthetic: {
+              ...WHITE_CUBE_AESTHETIC,
+              seatingStyle: activeRoom.aesthetic.seatingStyle,
+              partitionLayout: activeRoom.aesthetic.partitionLayout ?? 'none',
+            },
+          }
         : activeRoom,
     [activeRoom, whiteGalleryMode]
   );
@@ -198,7 +284,14 @@ export default function App() {
   const effectiveRooms = useMemo(
     () =>
       whiteGalleryMode
-        ? rooms.map((r) => ({ ...r, aesthetic: WHITE_CUBE_AESTHETIC }))
+        ? rooms.map((r) => ({
+            ...r,
+            aesthetic: {
+              ...WHITE_CUBE_AESTHETIC,
+              seatingStyle: r.aesthetic.seatingStyle,
+              partitionLayout: r.aesthetic.partitionLayout ?? 'none',
+            },
+          }))
         : rooms,
     [rooms, whiteGalleryMode]
   );
@@ -212,6 +305,13 @@ export default function App() {
     () => deriveRoomThemePalette(effectiveActiveRoom.aesthetic),
     [effectiveActiveRoom.aesthetic]
   );
+
+  useEffect(() => {
+    if (!bootHydrated) return;
+    document.documentElement.style.backgroundColor = palette.bg;
+    document.body.style.backgroundColor = palette.bg;
+    document.body.style.color = palette.text;
+  }, [bootHydrated, palette.bg, palette.text]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -318,6 +418,7 @@ export default function App() {
 
   const handleSelectRoom = (roomId: string) => {
     setActiveRoomId(roomId);
+    saveActiveRoomId(roomId);
     setSelectedArtist(null);
     setViewMode('gallery');
   };
@@ -331,6 +432,7 @@ export default function App() {
       return next;
     });
     setActiveRoomId(room.id);
+    saveActiveRoomId(room.id);
     setSelectedArtist(null);
     setViewMode('gallery');
     setAuthModalOpen(false);
@@ -341,14 +443,13 @@ export default function App() {
 
   const handleSaveRoom = (saved: ArtistRoom, isNew: boolean) => {
     if (!currentUser || (!isNew && !canUserEditRoom(saved, currentUser))) return;
-    setRooms((prev) => {
-      const next = isNew
-        ? [...prev, saved]
-        : prev.map((r) => (r.id === saved.id ? saved : r));
-      void saveRooms(next);
-      return next;
-    });
+    const next = isNew
+      ? [...rooms, saved]
+      : rooms.map((r) => (r.id === saved.id ? saved : r));
+    setRooms(next);
+    void saveRooms(next);
     setActiveRoomId(saved.id);
+    saveActiveRoomId(saved.id);
     void saveRoomToFirestore(saved, currentUser, isNew);
   };
 
@@ -370,6 +471,7 @@ export default function App() {
 
     if (activeRoomId === roomId) {
       setActiveRoomId(fallbackRoomId);
+      saveActiveRoomId(fallbackRoomId);
     }
 
     void deleteRoomFromFirestore(roomId);
@@ -421,10 +523,11 @@ export default function App() {
   };
 
   const handleReorderArtworks = (nextArtworks: Artwork[]) => {
-    setArtworks(nextArtworks);
-    void saveArtworks(nextArtworks);
+    const withSort = nextArtworks.map((art, idx) => ({ ...art, sortOrder: idx + 1 }));
+    setArtworks(withSort);
+    void saveArtworks(withSort);
     if (!currentUser) return;
-    nextArtworks.forEach((art, idx) => {
+    withSort.forEach((art, idx) => {
       const rm = rooms.find((r) => r.id === art.roomId);
       if (rm && canUserEditRoom(rm, currentUser)) {
         void saveArtworkToFirestore(art, currentUser, false, idx + 1, rm);
@@ -434,21 +537,43 @@ export default function App() {
 
   const handleMoveArtwork = (id: string, direction: 'prev' | 'next') => {
     const targetArt = artworks.find((a) => a.id === id);
-    const targetRoom = targetArt ? rooms.find((r) => r.id === targetArt.roomId) : undefined;
+    if (!targetArt) return;
+    const targetRoom = rooms.find((r) => r.id === targetArt.roomId);
     if (!currentUser || !targetRoom || !canUserEditRoom(targetRoom, currentUser)) return;
 
     setArtworks((prev) => {
-      const idx = prev.findIndex((a) => a.id === id);
-      if (idx === -1) return prev;
-      const targetIdx = direction === 'prev' ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const roomIndices: number[] = [];
+      prev.forEach((a, idx) => {
+        if (a.roomId === targetArt.roomId) roomIndices.push(idx);
+      });
+      const roomPos = roomIndices.findIndex((idx) => prev[idx].id === id);
+      if (roomPos === -1) return prev;
+      const targetRoomPos = direction === 'prev' ? roomPos - 1 : roomPos + 1;
+      if (targetRoomPos < 0 || targetRoomPos >= roomIndices.length) return prev;
+
+      const idxA = roomIndices[roomPos];
+      const idxB = roomIndices[targetRoomPos];
       const copy = [...prev];
-      const [moved] = copy.splice(idx, 1);
-      copy.splice(targetIdx, 0, moved);
+      const itemA = { ...copy[idxA], sortOrder: idxB + 1 };
+      const itemB = { ...copy[idxB], sortOrder: idxA + 1 };
+      copy[idxA] = itemB;
+      copy[idxB] = itemA;
       void saveArtworks(copy);
-      void saveArtworkToFirestore(moved, currentUser, false, targetIdx + 1, targetRoom);
+      void saveArtworkToFirestore(itemA, currentUser, false, idxB + 1, targetRoom);
+      void saveArtworkToFirestore(itemB, currentUser, false, idxA + 1, targetRoom);
       return copy;
     });
+  };
+
+  const handleResizeArtwork = (id: string, delta: number) => {
+    const targetArt = artworks.find((a) => a.id === id);
+    if (!targetArt) return;
+    const targetRoom = rooms.find((r) => r.id === targetArt.roomId);
+    if (!currentUser || !targetRoom || !canUserEditRoom(targetRoom, currentUser)) return;
+    const currentScale = targetArt.displayScale ?? 1;
+    const nextScale = Math.round(Math.min(1.8, Math.max(0.5, currentScale + delta)) * 20) / 20;
+    if (nextScale === currentScale) return;
+    handleSaveArtwork({ ...targetArt, displayScale: nextScale }, false);
   };
 
   const handleUpdateExhibition = (config: ExhibitionConfig) => {
@@ -501,6 +626,7 @@ export default function App() {
 
     setRooms(importedRooms);
     setActiveRoomId(importedRooms[0].id);
+    saveActiveRoomId(importedRooms[0].id);
     setExhibition(bundle.exhibition);
     setArtworks(normalizedArts);
     void saveRooms(importedRooms);
@@ -517,6 +643,7 @@ export default function App() {
     void resetMuseumToDefault().then((defaults) => {
       setRooms(defaults.rooms);
       setActiveRoomId(defaults.rooms[0].id);
+      saveActiveRoomId(defaults.rooms[0].id);
       setArtworks(defaults.artworks);
       setExhibition(defaults.exhibition);
       setGuestbook(defaults.guestbook);
@@ -536,11 +663,31 @@ export default function App() {
     return artworks.filter((a) => a.roomId === activeRoom.id);
   }, [artworks, selectedArtist, activeRoom.id]);
 
-  const canEditInspectedArtwork = useMemo(() => {
-    if (!curatorMode || !inspectedArtwork) return false;
+  const canEditInspectedRoom = useMemo(() => {
+    if (!inspectedArtwork || !currentUser) return false;
     const artRoom = rooms.find((r) => r.id === inspectedArtwork.roomId);
     return Boolean(artRoom && canUserEditRoom(artRoom, currentUser));
-  }, [curatorMode, inspectedArtwork, rooms, currentUser]);
+  }, [inspectedArtwork, rooms, currentUser]);
+
+  const canEditInspectedArtwork = useMemo(
+    () => Boolean(curatorMode && canEditInspectedRoom),
+    [curatorMode, canEditInspectedRoom]
+  );
+
+  if (!bootHydrated) {
+    const loadingBg = whiteGalleryMode ? '#E6E3DC' : '#111114';
+    const loadingText = whiteGalleryMode ? '#18181B' : '#EAEAE6';
+    return (
+      <div
+        className="min-h-[100dvh] w-full flex items-center justify-center"
+        style={{ backgroundColor: loadingBg, color: loadingText }}
+      >
+        <p className="font-serif text-lg sm:text-xl tracking-[0.08em] opacity-75">
+          Fondation Nocturne
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -631,6 +778,7 @@ export default function App() {
                 setCuratorDrawerOpen(true);
               }}
               onMoveArtwork={handleMoveArtwork}
+              onResizeArtwork={handleResizeArtwork}
               onOpenAddArtwork={(wingId) => {
                 setEditingArtwork(null);
                 setDefaultUploadWing(wingId ?? 'ultramarine-sanctum');
@@ -660,11 +808,15 @@ export default function App() {
           setViewMode('gallery');
         }}
         canEdit={canEditInspectedArtwork}
+        canEditRoom={canEditInspectedRoom}
+        isSignedIn={Boolean(currentUser)}
         onEditArtwork={(art) => {
           setEditingArtwork(art);
           setCuratorInitialTab('compose');
           setCuratorDrawerOpen(true);
         }}
+        onUpdateArtwork={(updated) => handleSaveArtwork(updated, false)}
+        onRequestAuth={() => handleOpenAuthModal('auth')}
       />
 
       {/* Curatorial Registrar Drawer */}
@@ -734,7 +886,7 @@ export default function App() {
             setCuratorInitialTab(canEditActiveRoom ? 'compose' : 'decor');
             setCuratorDrawerOpen(true);
           }}
-          className="fixed bottom-24 right-6 z-30 px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.16em] shadow-2xl border transition-opacity hover:opacity-90"
+          className="fixed bottom-20 right-3 sm:bottom-24 sm:right-6 z-30 px-3 sm:px-4 py-2 sm:py-2.5 text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.14em] sm:tracking-[0.16em] shadow-2xl border transition-opacity hover:opacity-90"
           style={{
             backgroundColor: palette.accent,
             borderColor: palette.border,

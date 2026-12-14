@@ -99,7 +99,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label="Visitor Ledger"
-            className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-[440px] border-l shadow-2xl flex flex-col"
+            className="fixed top-0 right-0 bottom-0 h-[100dvh] z-50 w-full max-w-[440px] border-l shadow-2xl flex flex-col"
             style={{
               backgroundColor: palette.surfaceDeep,
               borderColor: palette.border,
@@ -107,7 +107,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
             }}
           >
             <div
-              className="px-6 py-5 border-b flex items-center justify-between gap-4"
+              className="px-4 sm:px-6 py-4 sm:py-5 border-b flex items-center justify-between gap-4 shrink-0"
               style={{ borderColor: palette.border }}
             >
               <div>
@@ -139,7 +139,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto museum-scroll p-6 space-y-8">
+            <div className="flex-1 overflow-y-auto museum-scroll p-4 sm:p-6 space-y-6 sm:space-y-8">
               {!currentUser ? (
                 <div
                   className="p-5 border space-y-4"
@@ -206,7 +206,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                       value={author}
                       onChange={(e) => setAuthor(e.target.value)}
                       placeholder="Full name or initials"
-                      className="w-full px-3 py-2 border text-sm focus:outline-none"
+                      className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none"
                       style={{
                         backgroundColor: palette.bg,
                         borderColor: palette.border,
@@ -225,7 +225,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                     <select
                       value={favoriteArtworkTitle}
                       onChange={(e) => setFavoriteArtworkTitle(e.target.value)}
-                      className="w-full px-3 py-2 border text-sm focus:outline-none"
+                      className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none"
                       style={{
                         backgroundColor: palette.bg,
                         borderColor: palette.border,
@@ -255,7 +255,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder="Observations on the exhibition, lighting, or spatial works..."
-                      className="w-full px-3 py-2 border text-sm focus:outline-none resize-none"
+                      className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none resize-none"
                       style={{
                         backgroundColor: palette.bg,
                         borderColor: palette.border,

@@ -92,17 +92,17 @@ export interface RemoteMuseumSnapshot {
   remoteRoomIds: Set<string>;
 }
 
-export async function fetchPublicMuseumData(): Promise<RemoteMuseumSnapshot> {
+export async function fetchPublicMuseumData(): Promise<RemoteMuseumSnapshot | null> {
   try {
     const [roomsSnap, artworksSnap, guestbookSnap, exhibitionSnap] = await Promise.all([
       getDocs(
-        query(collection(db, 'rooms'), where('isPublic', '==', true), limit(60))
+        query(collection(db, 'rooms'), where('isPublic', '==', true), limit(100))
       ).catch((err) => handleFirestoreError(err, OperationType.LIST, 'rooms')),
       getDocs(
-        query(collection(db, 'artworks'), where('isPublic', '==', true), limit(180))
+        query(collection(db, 'artworks'), where('isPublic', '==', true), limit(250))
       ).catch((err) => handleFirestoreError(err, OperationType.LIST, 'artworks')),
       getDocs(
-        query(collection(db, 'guestbook'), where('isPublic', '==', true), limit(60))
+        query(collection(db, 'guestbook'), where('isPublic', '==', true), limit(100))
       ).catch((err) => handleFirestoreError(err, OperationType.LIST, 'guestbook')),
       getDoc(doc(db, 'exhibition', 'main')).catch(() => null),
     ]);
@@ -138,41 +138,63 @@ export async function fetchPublicMuseumData(): Promise<RemoteMuseumSnapshot> {
     );
 
     const remoteArtworksMap = new Map<string, Artwork>();
-    for (const docSnap of artworksSnap.docs) {
-      const data = docSnap.data();
-      const localBin = await loadLocalMedia(docSnap.id);
-      const art: Artwork = {
-        id: docSnap.id,
-        roomId: String(data.roomId ?? DEFAULT_ROOMS[0].id),
-        ownerUid: String(data.ownerUid ?? ''),
-        isPublic: data.isPublic !== false,
-        sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 1000,
-        kind: data.kind as Artwork['kind'],
-        placement: (data.placement as 'wall' | 'pedestal') ?? 'wall',
-        accessionNumber: String(data.accessionNumber ?? 'FN.2026'),
-        title: String(data.title ?? 'Untitled'),
-        artist: String(data.artist ?? 'Artist'),
-        year: String(data.year ?? '2026'),
-        medium: String(data.medium ?? ''),
-        dimensions: String(data.dimensions ?? ''),
-        artistNote: String(data.artistNote ?? ''),
-        imageUrl: String(data.imageUrl ?? '/assets/aistudio/portrait_collage_1_b8fb073e.png'),
-        videoUrl: (data.videoUrl as string | undefined) || localBin?.videoUrl,
-        videoPreset: data.videoPreset as Artwork['videoPreset'],
-        modelUrl: (data.modelUrl as string | undefined) || localBin?.modelUrl,
-        sculpturePreset: data.sculpturePreset as Artwork['sculpturePreset'],
-        hasVitrine: typeof data.hasVitrine === 'boolean' ? data.hasVitrine : undefined,
-        accentColor: typeof data.accentColor === 'string' ? data.accentColor : undefined,
-        wing: data.wing as Artwork['wing'],
-        frameStyle: data.frameStyle as Artwork['frameStyle'],
-        matStyle: data.matStyle as Artwork['matStyle'],
-        spotlightIntensity:
-          typeof data.spotlightIntensity === 'number' ? data.spotlightIntensity : 1.15,
-        aspectRatio: data.aspectRatio as Artwork['aspectRatio'],
-        createdAt: timestampToMs(data.createdAt, Date.now()),
-      };
+    const artworkEntries = await Promise.all(
+      artworksSnap.docs.map(async (docSnap) => {
+        const data = docSnap.data();
+        const kind = data.kind as Artwork['kind'];
+        const needsLocalMedia =
+          (kind === 'video' && !data.videoUrl) ||
+          ((kind === 'sculpture-3d' || kind === 'installation') && !data.modelUrl);
+        const localBin = needsLocalMedia ? await loadLocalMedia(docSnap.id) : null;
+
+        const art: Artwork = {
+          id: docSnap.id,
+          roomId: String(data.roomId ?? DEFAULT_ROOMS[0].id),
+          ownerUid: String(data.ownerUid ?? ''),
+          isPublic: data.isPublic !== false,
+          sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 1000,
+          kind,
+          placement: (data.placement as 'wall' | 'pedestal') ?? 'wall',
+          accessionNumber: String(data.accessionNumber ?? 'FN.2026'),
+          title: String(data.title ?? 'Untitled'),
+          artist: String(data.artist ?? 'Artist'),
+          year: String(data.year ?? '2026'),
+          medium: String(data.medium ?? ''),
+          dimensions: String(data.dimensions ?? ''),
+          artistNote: String(data.artistNote ?? ''),
+          imageUrl: String(data.imageUrl ?? '/assets/aistudio/portrait_collage_1_b8fb073e.png'),
+          videoUrl: (data.videoUrl as string | undefined) || localBin?.videoUrl,
+          videoPreset: data.videoPreset as Artwork['videoPreset'],
+          modelUrl: (data.modelUrl as string | undefined) || localBin?.modelUrl,
+          sculpturePreset: data.sculpturePreset as Artwork['sculpturePreset'],
+          hasVitrine: typeof data.hasVitrine === 'boolean' ? data.hasVitrine : undefined,
+          accentColor: typeof data.accentColor === 'string' ? data.accentColor : undefined,
+          bookCoverColor:
+            typeof data.bookCoverColor === 'string' ? data.bookCoverColor : undefined,
+          bookSubtitle:
+            typeof data.bookSubtitle === 'string' ? data.bookSubtitle : undefined,
+          bookChapters: Array.isArray(data.bookChapters)
+            ? (data.bookChapters as Artwork['bookChapters'])
+            : undefined,
+          wing: data.wing as Artwork['wing'],
+          frameStyle: data.frameStyle as Artwork['frameStyle'],
+          matStyle: data.matStyle as Artwork['matStyle'],
+          spotlightIntensity:
+            typeof data.spotlightIntensity === 'number' ? data.spotlightIntensity : 1.15,
+          displayScale:
+            typeof data.displayScale === 'number'
+              ? Math.min(Math.max(data.displayScale, 0.5), 1.8)
+              : undefined,
+          aspectRatio: data.aspectRatio as Artwork['aspectRatio'],
+          createdAt: timestampToMs(data.createdAt, Date.now()),
+        };
+        return art;
+      })
+    );
+
+    artworkEntries.forEach((art) => {
       remoteArtworksMap.set(art.id, art);
-    }
+    });
 
     // If a seeded room exists in remote, trust remote artworks for that room; otherwise keep seeded defaults for non-seeded rooms
     const mergedArtworks: Artwork[] = [];
@@ -237,15 +259,8 @@ export async function fetchPublicMuseumData(): Promise<RemoteMuseumSnapshot> {
       remoteRoomIds,
     };
   } catch (err) {
-    // Graceful fallback if offline or initial fetch fails
-    console.warn('Unable to fetch remote museum snapshot, using defaults.', err);
-    return {
-      rooms: DEFAULT_ROOMS,
-      artworks: DEFAULT_ARTWORKS,
-      exhibition: DEFAULT_EXHIBITION,
-      guestbook: DEFAULT_GUESTBOOK,
-      remoteRoomIds: new Set(),
-    };
+    console.warn('Unable to fetch remote museum snapshot; retaining cached state.', err);
+    return null;
   }
 }
 
@@ -268,13 +283,15 @@ export async function fetchArtistAccount(uid: string): Promise<ArtistAccount | n
   }
 }
 
+const MAX_SURFACE_IMAGE_CHARS = 280000;
+
 function buildAestheticPayload(aesthetic: RoomAesthetic): RoomAesthetic {
-  return {
+  const payload: RoomAesthetic = {
     presetId: clampStr(aesthetic.presetId, 64, 'custom'),
-    wallColor: clampStr(aesthetic.wallColor, 20, '#111217'),
-    floorColor: clampStr(aesthetic.floorColor, 20, '#07080B'),
-    accentColor: clampStr(aesthetic.accentColor, 20, '#C5A467'),
-    secondaryAccentColor: clampStr(aesthetic.secondaryAccentColor, 20, '#E8DEC8'),
+    wallColor: clampStr(aesthetic.wallColor, 20, '#14161B'),
+    floorColor: clampStr(aesthetic.floorColor, 20, '#0D0E12'),
+    accentColor: clampStr(aesthetic.accentColor, 20, '#C29B57'),
+    secondaryAccentColor: clampStr(aesthetic.secondaryAccentColor, 20, '#DFD7C8'),
     wallPattern: aesthetic.wallPattern,
     floorFinish: aesthetic.floorFinish,
     seatingStyle: aesthetic.seatingStyle,
@@ -283,6 +300,37 @@ function buildAestheticPayload(aesthetic: RoomAesthetic): RoomAesthetic {
     floatingMotes: Boolean(aesthetic.floatingMotes),
     fogDensity: Math.min(Math.max(Number(aesthetic.fogDensity) || 0.009, 0.002), 0.05),
   };
+  if (aesthetic.ceilingColor) {
+    payload.ceilingColor = clampStr(aesthetic.ceilingColor, 20);
+  }
+  if (aesthetic.ceilingPattern) {
+    payload.ceilingPattern = aesthetic.ceilingPattern;
+  }
+  if (aesthetic.partitionLayout) {
+    payload.partitionLayout = aesthetic.partitionLayout;
+  }
+  if (aesthetic.wallImageUrl && aesthetic.wallImageUrl.trim().length > 0) {
+    const trimmed = aesthetic.wallImageUrl.trim();
+    if (trimmed.length <= MAX_SURFACE_IMAGE_CHARS) {
+      payload.wallImageUrl = trimmed;
+      payload.wallImageFit = aesthetic.wallImageFit === 'tile' ? 'tile' : 'cover';
+    }
+  }
+  if (aesthetic.floorImageUrl && aesthetic.floorImageUrl.trim().length > 0) {
+    const trimmed = aesthetic.floorImageUrl.trim();
+    if (trimmed.length <= MAX_SURFACE_IMAGE_CHARS) {
+      payload.floorImageUrl = trimmed;
+      payload.floorImageFit = aesthetic.floorImageFit === 'tile' ? 'tile' : 'cover';
+    }
+  }
+  if (aesthetic.ceilingImageUrl && aesthetic.ceilingImageUrl.trim().length > 0) {
+    const trimmed = aesthetic.ceilingImageUrl.trim();
+    if (trimmed.length <= MAX_SURFACE_IMAGE_CHARS) {
+      payload.ceilingImageUrl = trimmed;
+      payload.ceilingImageFit = aesthetic.ceilingImageFit === 'tile' ? 'tile' : 'cover';
+    }
+  }
+  return payload;
 }
 
 /**
@@ -584,6 +632,23 @@ export async function saveArtworkToFirestore(
     mutableFields.hasVitrine = artwork.hasVitrine;
   }
   if (artwork.accentColor) mutableFields.accentColor = clampStr(artwork.accentColor, 20);
+  if (artwork.bookCoverColor) {
+    mutableFields.bookCoverColor = clampStr(artwork.bookCoverColor, 20);
+  }
+  if (artwork.bookSubtitle) {
+    mutableFields.bookSubtitle = clampStr(artwork.bookSubtitle, 160);
+  }
+  if (Array.isArray(artwork.bookChapters)) {
+    mutableFields.bookChapters = artwork.bookChapters.slice(0, 30).map((ch, idx) => ({
+      id: sanitizeId(ch.id || `ch-${idx + 1}`),
+      title: clampStr(ch.title, 160, `Chapter ${idx + 1}`),
+      epigraph: clampStr(ch.epigraph, 240),
+      body: clampStr(ch.body, 12000),
+    }));
+  }
+  if (typeof artwork.displayScale === 'number' && Number.isFinite(artwork.displayScale)) {
+    mutableFields.displayScale = Math.min(Math.max(Number(artwork.displayScale), 0.5), 1.8);
+  }
   if (artwork.aspectRatio) mutableFields.aspectRatio = artwork.aspectRatio;
 
   try {

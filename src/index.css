@@ -21,6 +21,8 @@
     color: #E4ECFA;
     font-family: var(--font-sans);
     overflow-x: hidden;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   @media (prefers-reduced-motion: reduce) {

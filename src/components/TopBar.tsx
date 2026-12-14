@@ -15,6 +15,8 @@ import {
   Check,
   Sun,
   Moon,
+  Menu,
+  X,
 } from 'lucide-react';
 import { ArtistAccount, ArtistRoom, Artwork } from '../types/museum';
 import { deriveRoomThemePalette } from '../utils/theme';
@@ -85,6 +87,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [roomMenuOpen, setRoomMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [acousticsMenuOpen, setAcousticsMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const artistMenuRef = useRef<HTMLDivElement>(null);
   const roomMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -104,7 +107,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   );
 
   useEffect(() => {
-    const handleOutsideClick = (event: MouseEvent) => {
+    const handleOutsideClick = (event: PointerEvent) => {
       const target = event.target as Node;
       if (artistMenuRef.current && !artistMenuRef.current.contains(target)) {
         setArtistMenuOpen(false);
@@ -124,9 +127,9 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
     };
     if (artistMenuOpen || roomMenuOpen || accountMenuOpen || acousticsMenuOpen) {
-      document.addEventListener('mousedown', handleOutsideClick);
+      document.addEventListener('pointerdown', handleOutsideClick);
     }
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('pointerdown', handleOutsideClick);
   }, [artistMenuOpen, roomMenuOpen, accountMenuOpen, acousticsMenuOpen]);
 
   const artistLabel =
@@ -139,7 +142,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const renderAcousticsDropdown = (alignRight = false) => (
     <div
       role="menu"
-      className={`absolute ${alignRight ? 'right-0' : 'left-0'} mt-2 w-80 border shadow-2xl py-2 z-50`}
+      className={`absolute ${alignRight ? 'right-0' : 'left-0'} mt-2 w-[min(20rem,calc(100vw-1.5rem))] border shadow-2xl py-2 z-50`}
       style={{
         backgroundColor: palette.surfaceDeep,
         borderColor: palette.border,
@@ -252,25 +255,29 @@ export const TopBar: React.FC<TopBarProps> = ({
   );
 
   return (
-    <header
-      className="fixed top-0 left-0 right-0 z-40 h-16 px-4 sm:px-8 flex items-center justify-between gap-4 sm:gap-6 border-b transition-colors duration-300 backdrop-blur-md"
-      style={{
-        backgroundColor: palette.isLight
-          ? 'rgba(255, 255, 255, 0.94)'
-          : `${palette.surfaceDeep}f2`,
-        borderColor: palette.border,
-      }}
-    >
-      {/* Zone 1: Brand Wordmark */}
-      <button
-        type="button"
-        onClick={onGoToEntrance}
-        className="font-serif text-lg sm:text-xl tracking-wide hover:opacity-75 transition-opacity whitespace-nowrap shrink-0 truncate max-w-[160px] sm:max-w-[260px] text-left focus-visible:outline-none"
-        style={{ color: palette.text }}
-        title={exhibitionTitle}
+    <>
+      <header
+        className="fixed top-0 left-0 right-0 z-40 h-14 sm:h-16 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5 border-b transition-colors duration-300 backdrop-blur-md"
+        style={{
+          backgroundColor: palette.isLight
+            ? 'rgba(250, 249, 245, 0.92)'
+            : `${palette.surfaceDeep}f2`,
+          borderColor: palette.border,
+        }}
       >
-        {exhibitionTitle}
-      </button>
+        {/* Zone 1: Brand Wordmark */}
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            onGoToEntrance();
+          }}
+          className="font-serif text-base sm:text-xl tracking-wide hover:opacity-75 transition-opacity whitespace-nowrap shrink-0 truncate max-w-[140px] sm:max-w-[260px] text-left focus-visible:outline-none"
+          style={{ color: palette.text }}
+          title={exhibitionTitle}
+        >
+          {exhibitionTitle}
+        </button>
 
       {/* Zone 2: Navigation Links */}
       <nav
@@ -310,7 +317,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           {roomMenuOpen && (
             <div
               role="menu"
-              className="absolute left-0 mt-2 w-80 border shadow-2xl py-2 z-50 max-h-[70vh] overflow-y-auto museum-scroll"
+              className="absolute left-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] border shadow-2xl py-2 z-50 max-h-[70vh] overflow-y-auto museum-scroll"
               style={{
                 backgroundColor: palette.surfaceDeep,
                 borderColor: palette.border,
@@ -442,7 +449,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           {artistMenuOpen && (
             <div
               role="menu"
-              className="absolute left-0 mt-2 w-60 border shadow-2xl py-2 z-50"
+              className="absolute left-0 mt-2 w-[min(15rem,calc(100vw-1.5rem))] border shadow-2xl py-2 z-50"
               style={{
                 backgroundColor: palette.surfaceDeep,
                 borderColor: palette.border,
@@ -547,7 +554,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </nav>
 
       {/* Zone 3: Theme Toggle, Artist Portal & Curatorial Registrar */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onToggleWhiteGallery}
@@ -557,7 +564,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               ? 'Switch to dark Nocturne room aesthetic'
               : 'Switch to plain White Gallery light theme'
           }
-          className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-[11px] font-medium tracking-[0.12em] uppercase transition-colors whitespace-nowrap shrink-0 border ${hoverBgClass}`}
+          className={`inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 text-[11px] font-medium tracking-[0.12em] uppercase transition-colors whitespace-nowrap shrink-0 border ${hoverBgClass}`}
           style={{
             backgroundColor: whiteGalleryMode ? palette.accent : palette.surface,
             borderColor: whiteGalleryMode ? palette.accent : palette.border,
@@ -578,7 +585,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={onOpenGuestbook}
           aria-label="Open Visitor Ledger"
-          className="md:hidden p-2.5 border transition-colors"
+          className="md:hidden p-2 border transition-colors"
           style={{
             borderColor: palette.border,
             color: palette.mutedText,
@@ -596,11 +603,12 @@ export const TopBar: React.FC<TopBarProps> = ({
               setRoomMenuOpen(false);
               setArtistMenuOpen(false);
               setAccountMenuOpen(false);
+              setMobileMenuOpen(false);
             }}
             aria-expanded={acousticsMenuOpen}
             aria-haspopup="menu"
             aria-label="Gallery Acoustics Menu"
-            className="p-2.5 border transition-colors"
+            className="p-2 border transition-colors"
             style={{
               borderColor: soundscapeActive ? palette.accent : palette.border,
               color: soundscapeActive ? palette.text : palette.mutedText,
@@ -621,8 +629,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         {!currentUser ? (
           <button
             type="button"
-            onClick={() => onOpenAuthModal('auth')}
-            className={`inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 text-[11px] font-medium tracking-[0.14em] uppercase transition-colors whitespace-nowrap shrink-0 border ${hoverBgClass}`}
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onOpenAuthModal('auth');
+            }}
+            aria-label="Artist Register or Sign In"
+            className={`inline-flex items-center gap-2 p-2 sm:px-3.5 sm:py-2 text-[11px] font-medium tracking-[0.14em] uppercase transition-colors whitespace-nowrap shrink-0 border ${hoverBgClass}`}
             style={{
               backgroundColor: palette.surface,
               borderColor: palette.border,
@@ -641,10 +653,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                 setRoomMenuOpen(false);
                 setArtistMenuOpen(false);
                 setAcousticsMenuOpen(false);
+                setMobileMenuOpen(false);
               }}
               aria-expanded={accountMenuOpen}
               aria-haspopup="menu"
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-[11px] font-medium tracking-[0.12em] transition-colors whitespace-nowrap shrink-0 border ${hoverBgClass}`}
+              className={`inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-[11px] font-medium tracking-[0.12em] transition-colors whitespace-nowrap shrink-0 border ${hoverBgClass}`}
               style={{
                 backgroundColor: palette.surface,
                 borderColor: palette.border,
@@ -652,14 +665,14 @@ export const TopBar: React.FC<TopBarProps> = ({
               }}
             >
               <UserCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="max-w-[110px] truncate">{artistLabel}</span>
+              <span className="max-w-[70px] sm:max-w-[110px] truncate">{artistLabel}</span>
               <ChevronDown className="w-3 h-3 opacity-75" aria-hidden="true" />
             </button>
 
             {accountMenuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 mt-2 w-72 border shadow-2xl py-2 z-50"
+                className="absolute right-0 mt-2 w-[min(18rem,calc(100vw-1.5rem))] border shadow-2xl py-2 z-50"
                 style={{
                   backgroundColor: palette.surfaceDeep,
                   borderColor: palette.border,
@@ -754,9 +767,13 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          onClick={onToggleCuratorMode}
+          onClick={() => {
+            setMobileMenuOpen(false);
+            onToggleCuratorMode();
+          }}
           aria-pressed={curatorMode}
-          className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-[11px] font-medium tracking-[0.14em] uppercase transition-all whitespace-nowrap shrink-0 border"
+          aria-label={curatorMode ? 'Registrar Active' : 'Registrar'}
+          className="inline-flex items-center gap-2 p-2 sm:px-4 sm:py-2 text-[11px] font-medium tracking-[0.14em] uppercase transition-all whitespace-nowrap shrink-0 border"
           style={{
             backgroundColor: curatorMode ? palette.accent : palette.surface,
             borderColor: curatorMode ? palette.accent : palette.border,
@@ -764,9 +781,199 @@ export const TopBar: React.FC<TopBarProps> = ({
           }}
         >
           <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{curatorMode ? 'Registrar Active' : 'Registrar'}</span>
+          <span className="hidden sm:inline">
+            {curatorMode ? 'Registrar Active' : 'Registrar'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen((prev) => !prev);
+            setAcousticsMenuOpen(false);
+            setAccountMenuOpen(false);
+          }}
+          aria-expanded={mobileMenuOpen}
+          aria-label="Open gallery navigation menu"
+          className="md:hidden p-2 border transition-colors"
+          style={{
+            backgroundColor: mobileMenuOpen ? palette.hoverBg : palette.surface,
+            borderColor: mobileMenuOpen ? palette.accent : palette.border,
+            color: palette.text,
+          }}
+        >
+          {mobileMenuOpen ? (
+            <X className="w-4 h-4" aria-hidden="true" />
+          ) : (
+            <Menu className="w-4 h-4" aria-hidden="true" />
+          )}
         </button>
       </div>
     </header>
+
+    {/* Mobile Full-Width Navigation Drawer */}
+    {mobileMenuOpen && (
+      <div
+        className="md:hidden fixed inset-x-0 top-14 z-40 border-b shadow-2xl max-h-[calc(100dvh-3.5rem)] overflow-y-auto museum-scroll p-4 space-y-5"
+        style={{
+          backgroundColor: palette.surfaceDeep,
+          borderColor: palette.border,
+          color: palette.text,
+        }}
+      >
+        {/* Galleries */}
+        <div>
+          <p
+            className="text-[10px] font-mono uppercase tracking-[0.2em] mb-2"
+            style={{ color: palette.secondaryAccent }}
+          >
+            Exhibition Galleries ({rooms.length})
+          </p>
+          <div className="space-y-1.5">
+            {rooms.map((room) => {
+              const count = artworks.filter((a) => a.roomId === room.id).length;
+              const isSelected = room.id === activeRoom.id && !selectedArtist;
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectArtist(null);
+                    onSelectRoom(room.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2.5 border text-left flex items-center justify-between gap-3"
+                  style={{
+                    backgroundColor: isSelected ? palette.hoverBg : palette.surface,
+                    borderColor: isSelected ? palette.accent : palette.borderSubtle,
+                  }}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium truncate" style={{ color: palette.text }}>
+                      {room.roomTitle}
+                    </p>
+                    <p className="text-[11px] truncate" style={{ color: palette.mutedText }}>
+                      {room.artistName}
+                    </p>
+                  </div>
+                  <span
+                    className="font-mono tabular-nums text-[11px] shrink-0"
+                    style={{ color: palette.mutedText }}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenAuthModal(currentUser ? 'register-room' : 'auth');
+              }}
+              className="w-full px-3 py-2.5 border text-left text-[11px] uppercase tracking-[0.14em] flex items-center gap-2"
+              style={{
+                borderColor: palette.border,
+                color: palette.secondaryAccent,
+                backgroundColor: palette.surface,
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{currentUser ? 'Inaugurate New Gallery' : 'Register Your Gallery'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Artists */}
+        {artists.length > 0 && (
+          <div>
+            <p
+              className="text-[10px] font-mono uppercase tracking-[0.2em] mb-2"
+              style={{ color: palette.secondaryAccent }}
+            >
+              Exhibiting Artists
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectArtist(null);
+                  onSelectRoom(activeRoom.id);
+                  setMobileMenuOpen(false);
+                }}
+                className="px-3 py-1.5 border text-xs"
+                style={{
+                  backgroundColor: !selectedArtist ? palette.hoverBg : palette.surface,
+                  borderColor: !selectedArtist ? palette.accent : palette.border,
+                  color: palette.text,
+                }}
+              >
+                Active Gallery
+              </button>
+              {artists.map((artist) => (
+                <button
+                  key={artist.name}
+                  type="button"
+                  onClick={() => {
+                    onSelectArtist(artist.name);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="px-3 py-1.5 border text-xs"
+                  style={{
+                    backgroundColor:
+                      selectedArtist === artist.name ? palette.hoverBg : palette.surface,
+                    borderColor:
+                      selectedArtist === artist.name ? palette.accent : palette.border,
+                    color: palette.text,
+                  }}
+                >
+                  {artist.name} ({artist.count})
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Quick Actions */}
+        <div
+          className="pt-3 border-t grid grid-cols-2 gap-2"
+          style={{ borderColor: palette.borderSubtle }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onOpenGuestbook();
+            }}
+            className="px-3 py-2.5 border text-xs uppercase tracking-[0.12em] flex items-center justify-center gap-2"
+            style={{
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              color: palette.text,
+            }}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Ledger ({guestbookCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onToggleCuratorMode();
+            }}
+            className="px-3 py-2.5 border text-xs uppercase tracking-[0.12em] flex items-center justify-center gap-2"
+            style={{
+              backgroundColor: curatorMode ? palette.accent : palette.surface,
+              borderColor: curatorMode ? palette.accent : palette.border,
+              color: curatorMode ? palette.accentText : palette.text,
+            }}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>{curatorMode ? 'Registrar On' : 'Registrar'}</span>
+          </button>
+        </div>
+      </div>
+    )}
+    </>
   );
 };

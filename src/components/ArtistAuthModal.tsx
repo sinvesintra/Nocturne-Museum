@@ -144,7 +144,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
             exit={{ opacity: 0, y: 14 }}
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[540px] border shadow-2xl overflow-hidden my-auto"
+            className="w-full max-w-[540px] max-h-[90dvh] flex flex-col border shadow-2xl overflow-hidden my-auto"
             style={{
               backgroundColor: palette.surfaceDeep,
               borderColor: palette.border,
@@ -153,7 +153,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
           >
             {/* Header */}
             <div
-              className="px-6 py-5 border-b flex items-center justify-between gap-4"
+              className="px-4 sm:px-6 py-4 sm:py-5 border-b flex items-center justify-between gap-4 shrink-0"
               style={{ borderColor: palette.borderSubtle }}
             >
               <div>
@@ -187,7 +187,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
               </button>
             </div>
 
-            <div className="p-6 space-y-5 max-h-[78vh] overflow-y-auto museum-scroll">
+            <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto museum-scroll">
               {errorMsg && (
                 <div
                   className="px-4 py-3 border text-xs"
@@ -298,7 +298,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
                       value={artistName}
                       onChange={(e) => setArtistName(e.target.value)}
                       placeholder="Your artist or studio name"
-                      className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                      className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                       style={{
                         backgroundColor: palette.surface,
                         borderColor: palette.border,
@@ -321,7 +321,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
                       value={roomTitle}
                       onChange={(e) => setRoomTitle(e.target.value)}
                       placeholder="Name your gallery however you like (e.g. Atelier Noir)"
-                      className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                      className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                       style={{
                         backgroundColor: palette.surface,
                         borderColor: palette.border,
@@ -353,7 +353,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
                       value={subtitle}
                       onChange={(e) => setSubtitle(e.target.value)}
                       placeholder="e.g. Archival Monotypes, Film & Spatial Studies"
-                      className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                      className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                       style={{
                         backgroundColor: palette.surface,
                         borderColor: palette.border,
@@ -375,7 +375,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
                       value={curatorialStatement}
                       onChange={(e) => setCuratorialStatement(e.target.value)}
                       placeholder="Brief architectural or conceptual introduction to your room..."
-                      className="w-full px-3.5 py-2.5 border text-sm focus:outline-none resize-none"
+                      className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none resize-none"
                       style={{
                         backgroundColor: palette.surface,
                         borderColor: palette.border,

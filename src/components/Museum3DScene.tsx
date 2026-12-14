@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,32 +9,45 @@ import {
   Eye,
   X,
   Plus,
+  Minus,
   Pencil,
   ArrowLeft,
   ArrowRight,
   Palette,
   Lock,
+  BookOpen,
+  List,
+  Sparkles,
 } from 'lucide-react';
 import {
   ArtistRoom,
   Artwork,
-  RoomAesthetic,
+  PartitionLayoutStyle,
   WallDirection,
   WingId,
   WingInfo,
 } from '../types/museum';
-import { GALLERY_WINGS } from '../data/defaultExhibition';
+import { GALLERY_WINGS, PARTITION_WINGS } from '../data/defaultExhibition';
 import {
   createPlasterTextures,
   createSlateFloorTextures,
+  createCeilingTextures,
   createCharredWoodTexture,
   createWallSpotlightWashTexture,
   createLightBeamConeTexture,
   createContactShadowTexture,
   createWingSignTexture,
+  loadCachedSurfaceImage,
+  createSurfaceImageTexture,
 } from '../three/galleryMaterials';
-import { buildFramedCollage3D, FramedCollage3DHandle } from '../three/artworkFrame3D';
+import {
+  buildFramedCollage3D,
+  FramedCollage3DHandle,
+  getArtworkDisplayScale,
+} from '../three/artworkFrame3D';
 import { buildPedestalSculpture3D, PedestalSculpture3DHandle } from '../three/sculpture3D';
+import { buildCeilingRig3D, CeilingRigBuildResult } from '../three/ceilingChandeliers';
+import { buildGallerySeating3D } from '../three/gallerySeating';
 import {
   deriveRoomThemePalette,
   hexToNumber,
@@ -55,6 +67,7 @@ interface Museum3DSceneProps {
   canEditActiveRoom: boolean;
   onEditArtwork: (artwork: Artwork) => void;
   onMoveArtwork: (id: string, direction: 'prev' | 'next') => void;
+  onResizeArtwork?: (id: string, delta: number) => void;
   onOpenAddArtwork: (defaultWing?: WingId) => void;
   onOpenRoomDecor: () => void;
   isModalOpen: boolean;
@@ -77,6 +90,166 @@ interface WallPlacementGroup {
   wallRotY: number;
   wallSpan: number;
   items: PlacedArtifact360[];
+}
+
+interface PartitionWallSpec {
+  id: string;
+  wing: WingInfo;
+  cx: number;
+  cz: number;
+  width: number;
+  height: number;
+  depth: number;
+  rotY: number;
+}
+
+interface PartitionPlacementGroup {
+  spec: PartitionWallSpec;
+  items: PlacedArtifact360[];
+}
+
+function buildPartitionSpecs(layout: PartitionLayoutStyle = 'none'): PartitionWallSpec[] {
+  const northWing = PARTITION_WINGS[0];
+  const southWing = PARTITION_WINGS[1];
+
+  switch (layout) {
+    case 'twin-monoliths':
+      return [
+        {
+          id: 'part-twin-north',
+          wing: northWing,
+          cx: -5.8,
+          cz: -5.1,
+          width: 6.8,
+          height: 4.45,
+          depth: 0.42,
+          rotY: 0,
+        },
+        {
+          id: 'part-twin-south',
+          wing: southWing,
+          cx: 5.8,
+          cz: 5.1,
+          width: 6.8,
+          height: 4.45,
+          depth: 0.42,
+          rotY: Math.PI,
+        },
+      ];
+    case 'staggered-baffles':
+      return [
+        {
+          id: 'part-stag-nw',
+          wing: northWing,
+          cx: -8.2,
+          cz: -5.1,
+          width: 6.2,
+          height: 4.45,
+          depth: 0.42,
+          rotY: 0,
+        },
+        {
+          id: 'part-stag-ne',
+          wing: northWing,
+          cx: 8.2,
+          cz: -5.1,
+          width: 6.2,
+          height: 4.45,
+          depth: 0.42,
+          rotY: 0,
+        },
+        {
+          id: 'part-stag-south',
+          wing: southWing,
+          cx: 0,
+          cz: 5.1,
+          width: 7.4,
+          height: 4.45,
+          depth: 0.42,
+          rotY: Math.PI,
+        },
+      ];
+    case 'central-cross':
+      return [
+        {
+          id: 'part-cross-nw',
+          wing: northWing,
+          cx: -7.8,
+          cz: -5.1,
+          width: 5.8,
+          height: 4.45,
+          depth: 0.42,
+          rotY: 0,
+        },
+        {
+          id: 'part-cross-ne',
+          wing: northWing,
+          cx: 7.8,
+          cz: -5.1,
+          width: 5.8,
+          height: 4.45,
+          depth: 0.42,
+          rotY: 0,
+        },
+        {
+          id: 'part-cross-sw',
+          wing: southWing,
+          cx: -7.8,
+          cz: 5.1,
+          width: 5.8,
+          height: 4.45,
+          depth: 0.42,
+          rotY: Math.PI,
+        },
+        {
+          id: 'part-cross-se',
+          wing: southWing,
+          cx: 7.8,
+          cz: 5.1,
+          width: 5.8,
+          height: 4.45,
+          depth: 0.42,
+          rotY: Math.PI,
+        },
+      ];
+    case 'none':
+    default:
+      return [];
+  }
+}
+
+function resolvePartitionCollisions(
+  x: number,
+  z: number,
+  partitions: PartitionWallSpec[],
+  limitX: number,
+  limitZ: number
+): { x: number; z: number } {
+  let nx = THREE.MathUtils.clamp(x, -limitX, limitX);
+  let nz = THREE.MathUtils.clamp(z, -limitZ, limitZ);
+  const padX = 0.85;
+  const padZ = 0.85;
+
+  for (const p of partitions) {
+    const halfW = p.width / 2 + padX;
+    const halfD = p.depth / 2 + padZ;
+    const dx = nx - p.cx;
+    const dz = nz - p.cz;
+    if (Math.abs(dx) < halfW && Math.abs(dz) < halfD) {
+      const overlapX = halfW - Math.abs(dx);
+      const overlapZ = halfD - Math.abs(dz);
+      if (overlapX < overlapZ) {
+        nx = p.cx + (dx >= 0 ? halfW : -halfW);
+      } else {
+        nz = p.cz + (dz >= 0 ? halfD : -halfD);
+      }
+    }
+  }
+
+  return {
+    x: THREE.MathUtils.clamp(nx, -limitX, limitX),
+    z: THREE.MathUtils.clamp(nz, -limitZ, limitZ),
+  };
 }
 
 const _lookTarget = new THREE.Vector3();
@@ -119,6 +292,7 @@ function getRectWallTransform(
 } {
   switch (wall) {
     case 'North':
+    case 'Partition North':
       return {
         posX: 0,
         posZ: -halfZ,
@@ -143,6 +317,8 @@ function getRectWallTransform(
         lookYaw: -Math.PI / 2,
       };
     case 'South':
+    case 'Partition South':
+    default:
       return {
         posX: 0,
         posZ: halfZ,
@@ -169,178 +345,6 @@ function getRectWallTransform(
   }
 }
 
-function buildOctagonalBench(
-  aesthetic: RoomAesthetic,
-  contactTex: THREE.CanvasTexture,
-  disposables: { dispose: () => void }[]
-): THREE.Group {
-  const track = <T extends { dispose: () => void }>(item: T): T => {
-    disposables.push(item);
-    return item;
-  };
-  const lightMode = isLightAesthetic(aesthetic);
-  const group = new THREE.Group();
-
-  const shadowMesh = new THREE.Mesh(
-    track(new THREE.CircleGeometry(1.75, 28)),
-    track(
-      new THREE.MeshBasicMaterial({
-        map: contactTex,
-        transparent: true,
-        opacity: lightMode ? 0.22 : 0.56,
-        depthWrite: false,
-      })
-    )
-  );
-  shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.y = 0.004;
-  group.add(shadowMesh);
-
-  if (!lightMode) {
-    const ring = new THREE.Mesh(
-      track(new THREE.RingGeometry(1.78, 1.82, 48)),
-      track(
-        new THREE.MeshBasicMaterial({
-          color: hexToNumber(aesthetic.accentColor),
-          transparent: true,
-          opacity: 0.25,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        })
-      )
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.007;
-    group.add(ring);
-  }
-
-  const plinth = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(1.08, 1.12, 0.26, 8)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: lightMode
-          ? 0xdedbd3
-          : hexToNumber(mixHex('#020308', aesthetic.floorColor, 0.7)),
-        roughness: lightMode ? 0.82 : 0.45,
-        metalness: lightMode ? 0.04 : 0.55,
-      })
-    )
-  );
-  plinth.position.y = 0.13;
-  plinth.castShadow = true;
-  plinth.receiveShadow = true;
-  group.add(plinth);
-
-  const collar = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(1.1, 1.1, 0.022, 8)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: lightMode ? 0xcac6bc : hexToNumber(aesthetic.secondaryAccentColor),
-        roughness: lightMode ? 0.65 : 0.28,
-        metalness: lightMode ? 0.08 : 0.8,
-      })
-    )
-  );
-  collar.position.y = 0.27;
-  group.add(collar);
-
-  const cushion = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(1.06, 1.09, 0.1, 8)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: lightMode
-          ? 0xf4f2ed
-          : hexToNumber(mixHex(aesthetic.floorColor, aesthetic.wallColor, 0.45)),
-        roughness: 0.88,
-        metalness: 0.02,
-      })
-    )
-  );
-  cushion.position.y = 0.33;
-  cushion.castShadow = true;
-  cushion.receiveShadow = true;
-  group.add(cushion);
-
-  return group;
-}
-
-function buildLinearBench(
-  aesthetic: RoomAesthetic,
-  contactTex: THREE.CanvasTexture,
-  disposables: { dispose: () => void }[]
-): THREE.Group {
-  const track = <T extends { dispose: () => void }>(item: T): T => {
-    disposables.push(item);
-    return item;
-  };
-  const lightMode = isLightAesthetic(aesthetic);
-  const group = new THREE.Group();
-
-  const shadowMesh = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(3.8, 1.45)),
-    track(
-      new THREE.MeshBasicMaterial({
-        map: contactTex,
-        transparent: true,
-        opacity: lightMode ? 0.2 : 0.52,
-        depthWrite: false,
-      })
-    )
-  );
-  shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.y = 0.004;
-  group.add(shadowMesh);
-
-  const base = new THREE.Mesh(
-    track(new THREE.BoxGeometry(3.0, 0.24, 0.76)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: lightMode
-          ? 0xdcd9d1
-          : hexToNumber(mixHex('#020308', aesthetic.floorColor, 0.6)),
-        roughness: lightMode ? 0.82 : 0.45,
-        metalness: lightMode ? 0.04 : 0.55,
-      })
-    )
-  );
-  base.position.y = 0.12;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  group.add(base);
-
-  const trim = new THREE.Mesh(
-    track(new THREE.BoxGeometry(3.03, 0.022, 0.79)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: lightMode ? 0xcac6bc : hexToNumber(aesthetic.secondaryAccentColor),
-        roughness: lightMode ? 0.65 : 0.28,
-        metalness: lightMode ? 0.08 : 0.8,
-      })
-    )
-  );
-  trim.position.y = 0.25;
-  group.add(trim);
-
-  const seat = new THREE.Mesh(
-    track(new THREE.BoxGeometry(2.98, 0.1, 0.74)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: lightMode
-          ? 0xf4f2ed
-          : hexToNumber(mixHex(aesthetic.floorColor, aesthetic.wallColor, 0.52)),
-        roughness: 0.88,
-        metalness: 0.02,
-      })
-    )
-  );
-  seat.position.y = 0.31;
-  seat.castShadow = true;
-  seat.receiveShadow = true;
-  group.add(seat);
-
-  return group;
-}
-
 export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
   activeRoom,
   rooms,
@@ -353,6 +357,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
   canEditActiveRoom,
   onEditArtwork,
   onMoveArtwork,
+  onResizeArtwork,
   onOpenAddArtwork,
   onOpenRoomDecor,
   isModalOpen,
@@ -364,6 +369,18 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
   const [centerViewMode, setCenterViewMode] = useState(false);
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [webglError, setWebglError] = useState(false);
+  const [lightingMode, setLightingMode] = useState<'candle' | 'gallery' | 'bright'>('gallery');
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
+  const [showTouchPad, setShowTouchPad] = useState(() =>
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia?.('(pointer: coarse)').matches)
+  );
+
+  const lightingFactorRef = useRef(1);
+  lightingFactorRef.current =
+    lightingMode === 'candle' ? 0.52 : lightingMode === 'bright' ? 1.48 : 1.0;
 
   const palette = useMemo(
     () => deriveRoomThemePalette(activeRoom.aesthetic),
@@ -377,17 +394,36 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     return artworks.filter((a) => a.roomId === activeRoom.id);
   }, [artworks, activeRoom.id, selectedArtist]);
 
-  // Compute unobstructed, wide gallery geometry + wall & central-axis pedestal placements
-  const { wallGroups, pedestalItems, allPlaced, halfX, halfZ } = useMemo(() => {
+  // Compute unobstructed, wide gallery geometry + perimeter walls + optional open-floor partitions + central-axis pedestals
+  const {
+    wallGroups,
+    partitionGroups,
+    partitionSpecs,
+    pedestalItems,
+    allPlaced,
+    halfX,
+    halfZ,
+  } = useMemo(() => {
+    const partitionLayout: PartitionLayoutStyle = selectedArtist
+      ? 'none'
+      : activeRoom.aesthetic.partitionLayout ?? 'none';
+    const basePartitions = buildPartitionSpecs(partitionLayout);
+    const hasPartitions = basePartitions.length > 0;
+
     const wallWorks = roomArtworks.filter(
       (a) => a.kind === 'collage' || a.kind === 'video'
     );
     const pedestalWorks = roomArtworks.filter(
-      (a) => a.kind === 'sculpture-3d' || a.kind === 'installation'
+      (a) =>
+        a.kind === 'sculpture-3d' ||
+        a.kind === 'installation' ||
+        a.kind === 'book'
     );
 
     const byWing = new Map<WingId, Artwork[]>();
     GALLERY_WINGS.forEach((w) => byWing.set(w.id, []));
+    const byPartitionWing = new Map<WingId, Artwork[]>();
+    PARTITION_WINGS.forEach((w) => byPartitionWing.set(w.id, []));
 
     if (selectedArtist) {
       wallWorks.forEach((art, idx) => {
@@ -396,26 +432,42 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       });
     } else {
       wallWorks.forEach((art) => {
-        const targetWing = byWing.has(art.wing) ? art.wing : 'ultramarine-sanctum';
-        byWing.get(targetWing)!.push(art);
+        if (byPartitionWing.has(art.wing)) {
+          if (hasPartitions) {
+            byPartitionWing.get(art.wing)!.push(art);
+          } else {
+            const fallbackWing: WingId =
+              art.wing === 'center-partition-b' ? 'nocturne-cuts' : 'ultramarine-sanctum';
+            byWing.get(fallbackWing)!.push(art);
+          }
+        } else {
+          const targetWing = byWing.has(art.wing) ? art.wing : 'ultramarine-sanctum';
+          byWing.get(targetWing)!.push(art);
+        }
       });
     }
 
-    const northCount = byWing.get('ultramarine-sanctum')?.length ?? 0;
-    const southCount = byWing.get('nocturne-cuts')?.length ?? 0;
-    const eastCount = byWing.get('obsidian-hall')?.length ?? 0;
-    const westCount = byWing.get('midnight-analog')?.length ?? 0;
+    const getWingScaleSum = (list: Artwork[]) =>
+      list.reduce((sum, item) => sum + Math.max(0.85, getArtworkDisplayScale(item)), 0);
 
-    const maxLongWallWorks = Math.max(2, northCount, southCount);
-    const maxShortWallWorks = Math.max(1, eastCount, westCount);
+    const northWeight = Math.max(2, getWingScaleSum(byWing.get('ultramarine-sanctum') ?? []));
+    const southWeight = Math.max(2, getWingScaleSum(byWing.get('nocturne-cuts') ?? []));
+    const eastWeight = Math.max(1, getWingScaleSum(byWing.get('obsidian-hall') ?? []));
+    const westWeight = Math.max(1, getWingScaleSum(byWing.get('midnight-analog') ?? []));
 
-    // Wide, long museum hall (min 38m long x 22m wide) so walls & pedestals never crowd sightlines
+    const maxLongWallWeight = Math.max(northWeight, southWeight);
+    const maxShortWallWeight = Math.max(eastWeight, westWeight);
+
+    // Wide, long museum hall (min 38m long x 22m wide; >= 24.4m wide when open-floor partitions active)
     const computedHalfX = Math.max(
       19.0,
-      maxLongWallWorks * 3.1 + 8.5,
+      maxLongWallWeight * 3.0 + 8.5,
       pedestalWorks.length * 4.2 + 9.0
     );
-    const computedHalfZ = Math.max(11.0, maxShortWallWorks * 2.8 + 6.0);
+    const computedHalfZ = Math.max(
+      hasPartitions ? 12.2 : 11.0,
+      maxShortWallWeight * 2.75 + 6.0
+    );
 
     const groups: WallPlacementGroup[] = [];
     const flatPlaced: PlacedArtifact360[] = [];
@@ -431,6 +483,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       const artEnd = halfSpan - 3.2;
 
       works.forEach((artwork, i) => {
+        const scale = getArtworkDisplayScale(artwork);
         let localX = 0.8;
         if (works.length === 1) {
           localX = 0.8;
@@ -446,7 +499,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
         const worldX = wt.posX + wt.rightX * localX;
         const worldZ = wt.posZ + wt.rightZ * localX;
-        const viewDist = 4.6;
+        const viewDist = Math.min(5.4, 4.45 * Math.max(0.82, Math.min(scale, 1.38)));
         const viewCamX = worldX + wt.inwardX * viewDist;
         const viewCamZ = worldZ + wt.inwardZ * viewDist;
 
@@ -473,7 +526,69 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       });
     });
 
-    // Place 3D Sculptures & Relics along the center axis (z = 0) so the ~11m corridors in front of all 4 walls remain completely clear
+    // Distribute artworks assigned to freestanding interior partitions
+    const partBuckets = new Map<string, Artwork[]>();
+    basePartitions.forEach((spec) => partBuckets.set(spec.id, []));
+
+    PARTITION_WINGS.forEach((pWing) => {
+      const pWorks = byPartitionWing.get(pWing.id) ?? [];
+      const matchingSpecs = basePartitions.filter((s) => s.wing.id === pWing.id);
+      if (matchingSpecs.length === 0) return;
+      pWorks.forEach((art, idx) => {
+        const chosen = matchingSpecs[idx % matchingSpecs.length];
+        partBuckets.get(chosen.id)!.push(art);
+      });
+    });
+
+    const pGroups: PartitionPlacementGroup[] = [];
+    const finalPartitions: PartitionWallSpec[] = basePartitions.map((spec) => {
+      const works = partBuckets.get(spec.id) ?? [];
+      const neededWidth =
+        works.length <= 1
+          ? spec.width
+          : Math.min(8.2, Math.max(spec.width, works.length * 2.85 + 1.4));
+      const finalSpec: PartitionWallSpec = { ...spec, width: neededWidth };
+
+      const rightX = finalSpec.rotY === 0 ? 1 : -1;
+      const inwardZ = finalSpec.rotY === 0 ? 1 : -1;
+      const lookYaw = finalSpec.rotY === 0 ? 0 : Math.PI;
+      const usableHalf = Math.max(0.8, finalSpec.width / 2 - 1.35);
+
+      const pItems: PlacedArtifact360[] = [];
+      works.forEach((artwork, idx) => {
+        const scale = getArtworkDisplayScale(artwork);
+        let localX = 0;
+        if (works.length > 1) {
+          const t = idx / Math.max(works.length - 1, 1);
+          localX = -usableHalf + t * (usableHalf * 2);
+        }
+
+        const worldX = finalSpec.cx + rightX * localX;
+        const worldZ = finalSpec.cz + inwardZ * (finalSpec.depth / 2);
+        const viewDist = Math.min(3.8, 3.15 * Math.max(0.84, Math.min(scale, 1.35)));
+        const viewCamX = worldX;
+        const viewCamZ = finalSpec.cz + inwardZ * viewDist;
+
+        const placed: PlacedArtifact360 = {
+          artwork,
+          wing: finalSpec.wing,
+          placement: 'wall',
+          localX,
+          worldX,
+          worldZ,
+          viewCamX,
+          viewCamZ,
+          viewYaw: lookYaw,
+        };
+        pItems.push(placed);
+        flatPlaced.push(placed);
+      });
+
+      pGroups.push({ spec: finalSpec, items: pItems });
+      return finalSpec;
+    });
+
+    // Place 3D Sculptures & Relics along the center axis (z = 0) so walkways & partitions stay unobstructed
     const pedPlaced: PlacedArtifact360[] = [];
     const pedSpan = Math.max(10, computedHalfX - 9.5);
     pedestalWorks.forEach((artwork, i) => {
@@ -489,7 +604,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
       const pz = 0;
       const viewCamX = px;
-      const viewCamZ = 3.2;
+      const viewCamZ = artwork.kind === 'book' ? 2.4 : 3.2;
       const viewYaw = 0;
 
       const placed: PlacedArtifact360 = {
@@ -509,18 +624,22 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
     return {
       wallGroups: groups,
+      partitionGroups: pGroups,
+      partitionSpecs: finalPartitions,
       pedestalItems: pedPlaced,
       allPlaced: flatPlaced,
       halfX: computedHalfX,
       halfZ: computedHalfZ,
     };
-  }, [roomArtworks, selectedArtist]);
+  }, [roomArtworks, selectedArtist, activeRoom.aesthetic.partitionLayout]);
 
   const callbacksRef = useRef({
     onInspectArtwork,
     artworks,
     isModalOpen,
     wallGroups,
+    partitionGroups,
+    partitionSpecs,
     pedestalItems,
     allPlaced,
     halfX,
@@ -532,6 +651,8 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     artworks,
     isModalOpen,
     wallGroups,
+    partitionGroups,
+    partitionSpecs,
     pedestalItems,
     allPlaced,
     halfX,
@@ -539,11 +660,11 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     activeRoom,
   };
 
-  // Start visitor in the wide unobstructed North promenade facing the centerpiece
+  // Start visitor in the wide unobstructed promenade facing the primary wall
   const cameraTargetRef = useRef({
     x: 0,
     y: 2.35,
-    z: -4.2,
+    z: -1.8,
     yaw: 0,
     pitch: -0.02,
   });
@@ -551,12 +672,14 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
   const sceneEngineRef = useRef<{
     rebuildExhibition: () => void;
   } | null>(null);
+  const virtualKeysRef = useRef<Record<string, boolean>>({});
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    const isMobileViewport = window.innerWidth < 768;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -572,17 +695,18 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     const height = container.clientHeight || window.innerHeight;
 
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isMobileViewport ? 1.5 : 1.75)
+    );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMappingExposure = 1.05;
 
     const canvas = renderer.domElement;
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
+    canvas.style.touchAction = 'none';
     container.appendChild(canvas);
 
     const handleContextLost = (e: Event) => {
@@ -609,17 +733,36 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     };
     camera.position.set(camState.x, camState.y, camState.z);
 
+    // Lightweight 2-mesh cube environment map (~1ms startup vs RoomEnvironment)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTex = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+    const envScene = new THREE.Scene();
+    const envWallMat = new THREE.MeshBasicMaterial({
+      color: 0xd8d5cd,
+      side: THREE.BackSide,
+    });
+    const envBoxGeo = new THREE.BoxGeometry(8, 8, 8);
+    const envBox = new THREE.Mesh(envBoxGeo, envWallMat);
+    const envGlowGeo = new THREE.PlaneGeometry(4.5, 4.5);
+    const envGlowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const envGlow = new THREE.Mesh(envGlowGeo, envGlowMat);
+    envGlow.position.set(0, 3.8, 0);
+    envGlow.rotation.x = Math.PI / 2;
+    envScene.add(envBox, envGlow);
+    const envTex = pmremGenerator.fromScene(envScene, 0.04).texture;
     scene.environment = envTex;
-    roomEnv.dispose();
+    envWallMat.dispose();
+    envBoxGeo.dispose();
+    envGlowMat.dispose();
+    envGlowGeo.dispose();
     pmremGenerator.dispose();
 
     const hemiLight = new THREE.HemisphereLight(0x7c98ff, 0x050814, 0.8);
     scene.add(hemiLight);
 
-    const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+    const maxAnisotropy = Math.min(
+      renderer.capabilities.getMaxAnisotropy(),
+      isMobileViewport ? 2 : 4
+    );
 
     const staticDisposables: { dispose: () => void }[] = [envTex];
     const trackStatic = <T extends { dispose: () => void }>(item: T): T => {
@@ -635,15 +778,20 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
     let frameHandles: FramedCollage3DHandle[] = [];
     let pedestalHandles: PedestalSculpture3DHandle[] = [];
+    let ceilingRigResults: CeilingRigBuildResult[] = [];
     let dynamicDisposables: { dispose: () => void }[] = [];
     let hitMeshes: THREE.Mesh[] = [];
     let motesPoints: THREE.Points | null = null;
+    let disposed = false;
+    let rebuildSeq = 0;
 
     const rebuildExhibition = () => {
+      const mySeq = ++rebuildSeq;
       frameHandles.forEach((h) => h.dispose());
       frameHandles = [];
       pedestalHandles.forEach((h) => h.dispose());
       pedestalHandles = [];
+      ceilingRigResults = [];
       dynamicDisposables.forEach((d) => d.dispose());
       dynamicDisposables = [];
       hitMeshes = [];
@@ -655,6 +803,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
       const {
         wallGroups: groups,
+        partitionGroups: pGroups,
         pedestalItems: peds,
         halfX: hX,
         halfZ: hZ,
@@ -662,13 +811,19 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       } = callbacksRef.current;
 
       const aesthetic = room.aesthetic;
+      const customWallUrl = aesthetic.wallImageUrl?.trim() || '';
+      const customFloorUrl = aesthetic.floorImageUrl?.trim() || '';
+      const customCeilingUrl = aesthetic.ceilingImageUrl?.trim() || '';
+      const hasAnyCustomSurface = Boolean(customWallUrl || customFloorUrl || customCeilingUrl);
       const lightMode = isLightAesthetic(aesthetic);
       const roomLenX = hX * 2;
       const roomLenZ = hZ * 2;
       const wallHeight = 6.8;
 
+      renderer.toneMappingExposure = lightMode ? 0.94 : 1.1;
+
       const bgColor = lightMode
-        ? hexToNumber(mixHex('#FFFFFF', aesthetic.wallColor, 0.65))
+        ? hexToNumber(mixHex('#EAE7E0', aesthetic.wallColor, 0.72))
         : hexToNumber(mixHex('#010105', aesthetic.floorColor, 0.72));
       scene.background = new THREE.Color(bgColor);
       scene.fog = new THREE.FogExp2(
@@ -679,13 +834,17 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       const accentNum = hexToNumber(aesthetic.accentColor);
       const secondaryNum = hexToNumber(aesthetic.secondaryAccentColor);
       if (lightMode) {
-        hemiLight.color.setHex(0xffffff);
-        hemiLight.groundColor.setHex(hexToNumber(aesthetic.floorColor));
-        hemiLight.intensity = 1.65;
+        hemiLight.color.setHex(0xfaf8f3);
+        hemiLight.groundColor.setHex(0xada89e);
+        hemiLight.intensity = 0.68;
       } else {
-        hemiLight.color.setHex(accentNum);
-        hemiLight.groundColor.setHex(bgColor);
-        hemiLight.intensity = 0.85;
+        hemiLight.color.setHex(
+          hasAnyCustomSurface
+            ? hexToNumber(mixHex(aesthetic.accentColor, '#F4F1EA', 0.68))
+            : accentNum
+        );
+        hemiLight.groundColor.setHex(customCeilingUrl ? 0xd8d3c8 : bgColor);
+        hemiLight.intensity = hasAnyCustomSurface ? 1.05 : 0.85;
       }
 
       const trackDyn = <T extends { dispose: () => void }>(item: T): T => {
@@ -725,19 +884,48 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
           roughnessMap: plasterTex.roughnessMap,
           roughness: 1.0,
           metalness: aesthetic.wallPattern === 'baroque-boiserie' ? 0.08 : 0.0,
-          envMapIntensity: lightMode ? 0.14 : 0.18,
+          envMapIntensity: lightMode ? 0.04 : 0.14,
           side: THREE.FrontSide,
         })
       );
 
+      const longWallMat = customWallUrl ? trackDyn(wallMat.clone()) : wallMat;
+      const shortWallMat = customWallUrl ? trackDyn(wallMat.clone()) : wallMat;
+
+      if (customWallUrl) {
+        loadCachedSurfaceImage(customWallUrl, (img) => {
+          if (disposed || mySeq !== rebuildSeq) return;
+          const fit = aesthetic.wallImageFit ?? 'cover';
+          const longTex = trackDyn(
+            createSurfaceImageTexture(img, roomLenX, wallHeight, fit, maxAnisotropy, 5.2)
+          );
+          longWallMat.map = longTex;
+          longWallMat.roughnessMap = null;
+          longWallMat.color.setHex(0xffffff);
+          longWallMat.roughness = 0.92;
+          longWallMat.metalness = 0.0;
+          longWallMat.needsUpdate = true;
+
+          const shortTex = trackDyn(
+            createSurfaceImageTexture(img, roomLenZ, wallHeight, fit, maxAnisotropy, 5.2)
+          );
+          shortWallMat.map = shortTex;
+          shortWallMat.roughnessMap = null;
+          shortWallMat.color.setHex(0xffffff);
+          shortWallMat.roughness = 0.92;
+          shortWallMat.metalness = 0.0;
+          shortWallMat.needsUpdate = true;
+        });
+      }
+
       const trimMat = trackDyn(
         new THREE.MeshStandardMaterial({
           color: lightMode
-            ? hexToNumber(mixHex(aesthetic.wallColor, '#D8D5CC', 0.38))
+            ? hexToNumber(mixHex(aesthetic.wallColor, '#B8B3A7', 0.55))
             : hexToNumber(mixHex('#020308', aesthetic.wallColor, 0.4)),
-          roughness: lightMode ? 0.82 : 0.45,
-          metalness: lightMode ? 0.04 : 0.45,
-          envMapIntensity: lightMode ? 0.15 : 0.35,
+          roughness: lightMode ? 0.88 : 0.45,
+          metalness: lightMode ? 0.02 : 0.45,
+          envMapIntensity: lightMode ? 0.06 : 0.25,
         })
       );
 
@@ -782,94 +970,125 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
           roughnessMap: floorTex.roughnessMap,
           roughness: floorPbr.roughness,
           metalness: floorPbr.metalness,
-          envMapIntensity: floorPbr.envMapIntensity,
+          envMapIntensity: lightMode ? 0.04 : floorPbr.envMapIntensity,
         })
       );
+      if (customFloorUrl) {
+        loadCachedSurfaceImage(customFloorUrl, (img) => {
+          if (disposed || mySeq !== rebuildSeq) return;
+          const tex = trackDyn(
+            createSurfaceImageTexture(
+              img,
+              roomLenX,
+              roomLenZ,
+              aesthetic.floorImageFit ?? 'cover',
+              maxAnisotropy,
+              4.5
+            )
+          );
+          floorMat.map = tex;
+          floorMat.roughnessMap = null;
+          floorMat.color.setHex(0xffffff);
+          floorMat.roughness = 0.92;
+          floorMat.metalness = 0.0;
+          floorMat.envMapIntensity = lightMode ? 0.04 : 0.1;
+          floorMat.needsUpdate = true;
+        });
+      }
       const floorMesh = new THREE.Mesh(floorGeo, floorMat);
       floorMesh.rotation.x = -Math.PI / 2;
-      floorMesh.receiveShadow = true;
       exhibitionGroup.add(floorMesh);
 
-      // 2. Vaulted Ceiling (FrontSide downward) + Architectural Lighting Rig
+      // 2. Vaulted Ceiling (Custom Color, Pattern, or Uploaded Image) + Suspended 3D Chandeliers / Rigs
+      const ceilingTex = createCeilingTextures(aesthetic, maxAnisotropy);
+      trackDyn(ceilingTex.map);
+      trackDyn(ceilingTex.roughnessMap);
+      ceilingTex.map.repeat.set(roomLenX / 6.0, roomLenZ / 6.0);
+      ceilingTex.roughnessMap.repeat.set(roomLenX / 6.0, roomLenZ / 6.0);
+
+      const ceilingMat = trackDyn(
+        new THREE.MeshStandardMaterial({
+          map: ceilingTex.map,
+          roughnessMap: ceilingTex.roughnessMap,
+          roughness: 1.0,
+          metalness: aesthetic.ceilingPattern === 'baroque-stucco' ? 0.08 : 0.0,
+          envMapIntensity: lightMode ? 0.04 : 0.14,
+          side: THREE.FrontSide,
+        })
+      );
+      if (customCeilingUrl) {
+        loadCachedSurfaceImage(customCeilingUrl, (img) => {
+          if (disposed || mySeq !== rebuildSeq) return;
+          const tex = trackDyn(
+            createSurfaceImageTexture(
+              img,
+              roomLenX,
+              roomLenZ,
+              aesthetic.ceilingImageFit ?? 'cover',
+              maxAnisotropy,
+              5.5
+            )
+          );
+          ceilingMat.map = tex;
+          ceilingMat.roughnessMap = null;
+          ceilingMat.color.setHex(0xffffff);
+          ceilingMat.emissiveMap = tex;
+          ceilingMat.emissive.setHex(0xffffff);
+          ceilingMat.emissiveIntensity = lightMode ? 0.12 : 0.22;
+          ceilingMat.roughness = 0.92;
+          ceilingMat.metalness = 0.0;
+          ceilingMat.needsUpdate = true;
+        });
+      }
       const ceilingMesh = new THREE.Mesh(
         trackDyn(new THREE.PlaneGeometry(roomLenX, roomLenZ)),
-        trackDyn(
-          new THREE.MeshStandardMaterial({
-            color: lightMode
-              ? hexToNumber(mixHex('#FFFFFF', aesthetic.wallColor, 0.3))
-              : hexToNumber(mixHex('#010104', aesthetic.wallColor, 0.25)),
-            roughness: 0.95,
-            metalness: 0.0,
-            envMapIntensity: lightMode ? 0.12 : 0.15,
-            side: THREE.FrontSide,
-          })
-        )
+        ceilingMat
       );
       ceilingMesh.rotation.x = Math.PI / 2;
       ceilingMesh.position.y = wallHeight;
       exhibitionGroup.add(ceilingMesh);
 
       const bayOffsets = [-hX * 0.56, 0, hX * 0.56];
-      bayOffsets.forEach((bx, idx) => {
-        const bayLight = new THREE.PointLight(
-          lightMode ? 0xfffaf2 : accentNum,
-          lightMode ? 15 : 22,
-          lightMode ? 44 : 32,
-          lightMode ? 1.05 : 1.35
-        );
-        bayLight.position.set(bx, wallHeight - 0.85, 0);
-        if (!isSoftwareGl && idx === 1) {
-          bayLight.castShadow = true;
-          bayLight.shadow.mapSize.width = 1024;
-          bayLight.shadow.mapSize.height = 1024;
-          bayLight.shadow.bias = -0.001;
-        }
-        exhibitionGroup.add(bayLight);
-
-        if (aesthetic.ceilingRig === 'oculus-ring' || aesthetic.ceilingRig === 'suspended-halos') {
-          const ringRadius = aesthetic.ceilingRig === 'suspended-halos' ? 2.4 : 2.1;
-          const ringY =
-            aesthetic.ceilingRig === 'suspended-halos' ? wallHeight - 1.15 : wallHeight - 0.06;
-          const haloRing = new THREE.Mesh(
-            trackDyn(new THREE.TorusGeometry(ringRadius, 0.032, 14, 64)),
-            trackDyn(
-              new THREE.MeshBasicMaterial({
-                color: lightMode ? 0xd8d5cd : accentNum,
-              })
-            )
-          );
-          haloRing.rotation.x = Math.PI / 2;
-          haloRing.position.set(bx, ringY, 0);
-          exhibitionGroup.add(haloRing);
-        } else {
-          const beamBar = new THREE.Mesh(
-            trackDyn(new THREE.BoxGeometry(7.6, 0.06, 0.16)),
-            trackDyn(
-              new THREE.MeshStandardMaterial({
-                color: lightMode ? 0x2c2e33 : secondaryNum,
-                emissive: lightMode ? 0x000000 : accentNum,
-                emissiveIntensity: lightMode ? 0 : 0.85,
-                roughness: 0.6,
-              })
-            )
-          );
-          beamBar.position.set(bx, wallHeight - 0.12, 0);
-          exhibitionGroup.add(beamBar);
-        }
+      bayOffsets.forEach((bx) => {
+        const rigResult = buildCeilingRig3D({
+          style: aesthetic.ceilingRig,
+          aesthetic,
+          ceilingHeight: wallHeight,
+          bayX: bx,
+          lightMode,
+          track: trackDyn,
+        });
+        exhibitionGroup.add(rigResult.group);
+        ceilingRigResults.push(rigResult);
       });
 
-      // 3. Low-Profile Seating Along Center Axis (Positioned cleanly away from 3D pedestals)
+      // 3. Curated Royal & Gallery Seating Along Center Axis (Positioned cleanly away from 3D pedestals)
       if (aesthetic.seatingStyle !== 'minimal-none') {
-        const seatCandidates = [-hX * 0.55, hX * 0.55];
+        const seatCandidates = [
+          -hX * 0.54,
+          hX * 0.54,
+          -hX * 0.78,
+          hX * 0.78,
+          -hX * 0.28,
+          hX * 0.28,
+        ];
+        const placedSeatXs: number[] = [];
         seatCandidates.forEach((sx) => {
-          const overlapsPedestal = peds.some((p) => Math.abs(p.worldX - sx) < 3.6);
-          if (overlapsPedestal) return;
-          const bench =
-            aesthetic.seatingStyle === 'linear-benches'
-              ? buildLinearBench(aesthetic, contactShadowTex, dynamicDisposables)
-              : buildOctagonalBench(aesthetic, contactShadowTex, dynamicDisposables);
-          bench.position.set(sx, 0, 0);
-          exhibitionGroup.add(bench);
+          if (placedSeatXs.length >= 2) return;
+          const overlapsPedestal = peds.some((p) => Math.abs(p.worldX - sx) < 3.4);
+          const overlapsSeat = placedSeatXs.some((existingX) => Math.abs(existingX - sx) < 3.8);
+          if (overlapsPedestal || overlapsSeat) return;
+
+          const seatGroup = buildGallerySeating3D({
+            style: aesthetic.seatingStyle,
+            aesthetic,
+            contactTex: contactShadowTex,
+            bayIndex: placedSeatXs.length,
+            track: trackDyn,
+          });
+          seatGroup.position.set(sx, 0, 0);
+          exhibitionGroup.add(seatGroup);
+          placedSeatXs.push(sx);
         });
       }
 
@@ -901,12 +1120,12 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
         wallGroup.rotation.y = wt.rotY;
 
         // Crisp inward-facing gallery wall plane (FrontSide ensures zero occlusion from behind)
+        const isLongWall = wg.wing.wall === 'North' || wg.wing.wall === 'South';
         const wallMesh = new THREE.Mesh(
           trackDyn(new THREE.PlaneGeometry(wg.wallSpan, wallHeight)),
-          wallMat
+          isLongWall ? longWallMat : shortWallMat
         );
         wallMesh.position.set(0, wallHeight / 2, 0);
-        wallMesh.receiveShadow = true;
         wallGroup.add(wallMesh);
 
         // Sleek recessed shadow-gap baseboard & architectural cornice
@@ -973,6 +1192,98 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
         exhibitionGroup.add(wallGroup);
       });
 
+      // 5B. Optional Walkable Open-Floor Partition Walls (Preserves clear central & perimeter corridors)
+      pGroups.forEach(({ spec, items }) => {
+        const partGroup = new THREE.Group();
+        partGroup.position.set(spec.cx, 0, spec.cz);
+        partGroup.rotation.y = spec.rotY;
+
+        const floorShadow = new THREE.Mesh(
+          trackDyn(new THREE.PlaneGeometry(spec.width + 1.2, spec.depth + 1.35)),
+          trackDyn(
+            new THREE.MeshBasicMaterial({
+              map: contactShadowTex,
+              transparent: true,
+              opacity: lightMode ? 0.16 : 0.48,
+              depthWrite: false,
+            })
+          )
+        );
+        floorShadow.rotation.x = -Math.PI / 2;
+        floorShadow.position.y = 0.005;
+        partGroup.add(floorShadow);
+
+        const partWallMat = customWallUrl ? trackDyn(wallMat.clone()) : wallMat;
+        if (customWallUrl) {
+          loadCachedSurfaceImage(customWallUrl, (img) => {
+            if (disposed || mySeq !== rebuildSeq) return;
+            const partTex = trackDyn(
+              createSurfaceImageTexture(
+                img,
+                spec.width,
+                spec.height,
+                aesthetic.wallImageFit ?? 'cover',
+                maxAnisotropy,
+                4.5
+              )
+            );
+            partWallMat.map = partTex;
+            partWallMat.roughnessMap = null;
+            partWallMat.color.setHex(0xffffff);
+            partWallMat.roughness = 0.92;
+            partWallMat.metalness = 0.0;
+            partWallMat.needsUpdate = true;
+          });
+        }
+        const bodyMesh = new THREE.Mesh(
+          trackDyn(new THREE.BoxGeometry(spec.width, spec.height, spec.depth)),
+          customWallUrl
+            ? [trimMat, trimMat, trimMat, trimMat, partWallMat, partWallMat]
+            : wallMat
+        );
+        bodyMesh.position.y = spec.height / 2;
+        partGroup.add(bodyMesh);
+
+        const basePlinth = new THREE.Mesh(
+          trackDyn(new THREE.BoxGeometry(spec.width + 0.04, 0.14, spec.depth + 0.04)),
+          trimMat
+        );
+        basePlinth.position.y = 0.07;
+
+        const topCornice = new THREE.Mesh(
+          trackDyn(new THREE.BoxGeometry(spec.width + 0.12, 0.14, spec.depth + 0.12)),
+          trimMat
+        );
+        topCornice.position.y = spec.height + 0.06;
+
+        const accentBelt = new THREE.Mesh(
+          trackDyn(new THREE.BoxGeometry(spec.width + 0.06, 0.025, spec.depth + 0.06)),
+          inlayMat
+        );
+        accentBelt.position.y = spec.height - 0.08;
+
+        partGroup.add(basePlinth, topCornice, accentBelt);
+
+        items.forEach((placed) => {
+          const handle = buildFramedCollage3D({
+            artwork: placed.artwork,
+            aesthetic,
+            maxAnisotropy,
+            charredWoodTex,
+            wallWashTex,
+            beamConeTex,
+            isPartition: true,
+            onTextureLoaded: () => {},
+          });
+          handle.group.position.set(placed.localX, 2.38, spec.depth / 2 + 0.02);
+          partGroup.add(handle.group);
+          frameHandles.push(handle);
+          hitMeshes.push(handle.hitMesh);
+        });
+
+        exhibitionGroup.add(partGroup);
+      });
+
       // 6. Place Pedestal-Mounted 3D Sculptures & Installations Along Center Axis (z = 0)
       peds.forEach((placed) => {
         const handle = buildPedestalSculpture3D({
@@ -991,7 +1302,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
       // 7. Optional Floating Atmospheric Motes
       if (aesthetic.floatingMotes) {
-        const count = 160;
+        const count = 64;
         const positions = new Float32Array(count * 3);
         for (let i = 0; i < count; i++) {
           positions[i * 3] = (Math.random() - 0.5) * (roomLenX - 3.0);
@@ -1018,10 +1329,6 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     sceneEngineRef.current = { rebuildExhibition };
     rebuildExhibition();
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
-
     const raycaster = new THREE.Raycaster();
     raycaster.layers.set(1);
     const pointerNdc = new THREE.Vector2();
@@ -1031,9 +1338,24 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
     const dragState = {
       down: false,
+      pointerId: -1,
+      startX: 0,
+      startY: 0,
       lastX: 0,
       lastY: 0,
       dragDistance: 0,
+    };
+
+    const touchState = {
+      mode: 'none' as 'none' | 'look' | 'walk',
+      touchId: -1,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      maxDrift: 0,
+      lastPinchDist: 0,
+      lastMidY: 0,
     };
 
     const keysDown: Record<string, boolean> = {};
@@ -1044,18 +1366,53 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     };
 
+    const inspectAtClientPoint = (clientX: number, clientY: number) => {
+      updateNdc(clientX, clientY);
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(hitMeshes, false);
+
+      if (hits.length > 0) {
+        const artId = hits[0].object.userData.artworkId as string;
+        const foundPlaced = callbacksRef.current.allPlaced.find(
+          (p) => p.artwork.id === artId
+        );
+        if (foundPlaced) {
+          const target = cameraTargetRef.current;
+          target.x = foundPlaced.viewCamX;
+          target.z = foundPlaced.viewCamZ;
+          target.yaw = shortestAngleTarget(target.yaw, foundPlaced.viewYaw);
+          target.pitch =
+            foundPlaced.artwork.kind === 'book'
+              ? -0.22
+              : foundPlaced.placement === 'pedestal'
+              ? -0.14
+              : 0.02;
+          callbacksRef.current.onInspectArtwork(foundPlaced.artwork);
+        }
+      }
+    };
+
+    // Mouse / Pen PointerEvents (touch is handled directly via non-passive TouchEvents below)
     const onPointerDown = (e: PointerEvent) => {
-      if (callbacksRef.current.isModalOpen) return;
+      if (e.pointerType === 'touch') {
+        setShowTouchPad(true);
+        return;
+      }
+      if (callbacksRef.current.isModalOpen || !e.isPrimary) return;
       dragState.down = true;
+      dragState.pointerId = e.pointerId;
+      dragState.startX = e.clientX;
+      dragState.startY = e.clientY;
       dragState.lastX = e.clientX;
       dragState.lastY = e.clientY;
       dragState.dragDistance = 0;
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
       if (callbacksRef.current.isModalOpen) return;
 
-      if (dragState.down) {
+      if (dragState.down && e.pointerId === dragState.pointerId) {
         const dx = e.clientX - dragState.lastX;
         const dy = e.clientY - dragState.lastY;
         dragState.dragDistance += Math.hypot(dx, dy);
@@ -1070,7 +1427,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       }
 
       const now = performance.now();
-      if (now - lastHoverCheck < 45) return;
+      if (now - lastHoverCheck < 50) return;
       lastHoverCheck = now;
 
       updateNdc(e.clientX, e.clientY);
@@ -1087,30 +1444,131 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      const wasClick = dragState.down && dragState.dragDistance < 6;
+      if (e.pointerType === 'touch') return;
+      if (!dragState.down || e.pointerId !== dragState.pointerId) return;
+      const totalShift = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+      const wasClick = dragState.dragDistance < 10 && totalShift < 10;
       dragState.down = false;
+      dragState.pointerId = -1;
       canvas.style.cursor = currentHoveredId ? 'pointer' : 'grab';
 
       if (!wasClick || callbacksRef.current.isModalOpen) return;
+      inspectAtClientPoint(e.clientX, e.clientY);
+    };
 
-      updateNdc(e.clientX, e.clientY);
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(hitMeshes, false);
+    // Dedicated TouchEvents for all touchscreens (phones, tablets, touchscreen laptops)
+    const onTouchStart = (e: TouchEvent) => {
+      if (callbacksRef.current.isModalOpen) return;
+      e.preventDefault();
+      setShowTouchPad(true);
+      dragState.down = false;
 
-      if (hits.length > 0) {
-        const artId = hits[0].object.userData.artworkId as string;
-        const foundPlaced = callbacksRef.current.allPlaced.find(
-          (p) => p.artwork.id === artId
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchState.mode = 'look';
+        touchState.touchId = t.identifier;
+        touchState.startX = t.clientX;
+        touchState.startY = t.clientY;
+        touchState.lastX = t.clientX;
+        touchState.lastY = t.clientY;
+        touchState.maxDrift = 0;
+      } else if (e.touches.length >= 2) {
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        touchState.mode = 'walk';
+        touchState.lastPinchDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+        touchState.lastMidY = (t0.clientY + t1.clientY) / 2;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (callbacksRef.current.isModalOpen) return;
+      e.preventDefault();
+
+      if (e.touches.length >= 2) {
+        touchState.mode = 'walk';
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+        const midY = (t0.clientY + t1.clientY) / 2;
+        const pinchDelta = dist - touchState.lastPinchDist;
+        const swipeDeltaY = touchState.lastMidY - midY;
+        touchState.lastPinchDist = dist;
+        touchState.lastMidY = midY;
+
+        const target = cameraTargetRef.current;
+        const limitX = callbacksRef.current.halfX - 2.4;
+        const limitZ = callbacksRef.current.halfZ - 2.4;
+        const step = pinchDelta * 0.045 + swipeDeltaY * 0.035;
+        const forwardX = -Math.sin(target.yaw);
+        const forwardZ = -Math.cos(target.yaw);
+        const resolved = resolvePartitionCollisions(
+          target.x + forwardX * step,
+          target.z + forwardZ * step,
+          callbacksRef.current.partitionSpecs,
+          limitX,
+          limitZ
         );
-        if (foundPlaced) {
-          const target = cameraTargetRef.current;
-          target.x = foundPlaced.viewCamX;
-          target.z = foundPlaced.viewCamZ;
-          target.yaw = shortestAngleTarget(target.yaw, foundPlaced.viewYaw);
-          target.pitch = foundPlaced.placement === 'pedestal' ? -0.14 : 0.02;
-          callbacksRef.current.onInspectArtwork(foundPlaced.artwork);
+        target.x = resolved.x;
+        target.z = resolved.z;
+        return;
+      }
+
+      if (e.touches.length === 1 && touchState.mode === 'look') {
+        const t =
+          Array.from(e.touches).find((item) => item.identifier === touchState.touchId) ??
+          e.touches[0];
+        const dx = t.clientX - touchState.lastX;
+        const dy = t.clientY - touchState.lastY;
+        touchState.lastX = t.clientX;
+        touchState.lastY = t.clientY;
+        const drift = Math.hypot(t.clientX - touchState.startX, t.clientY - touchState.startY);
+        touchState.maxDrift = Math.max(touchState.maxDrift, drift);
+
+        const target = cameraTargetRef.current;
+        target.yaw += dx * 0.0052;
+        target.pitch = THREE.MathUtils.clamp(target.pitch + dy * 0.004, -0.45, 0.55);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (callbacksRef.current.isModalOpen) {
+        touchState.mode = 'none';
+        return;
+      }
+      e.preventDefault();
+
+      if (touchState.mode === 'look' && e.touches.length === 0) {
+        const t =
+          Array.from(e.changedTouches).find((item) => item.identifier === touchState.touchId) ??
+          e.changedTouches[0];
+        if (t) {
+          const totalShift = Math.hypot(t.clientX - touchState.startX, t.clientY - touchState.startY);
+          if (touchState.maxDrift < 20 && totalShift < 20) {
+            inspectAtClientPoint(t.clientX, t.clientY);
+          }
         }
       }
+
+      if (e.touches.length === 0) {
+        touchState.mode = 'none';
+        touchState.touchId = -1;
+      } else if (e.touches.length === 1) {
+        const remaining = e.touches[0];
+        touchState.mode = 'look';
+        touchState.touchId = remaining.identifier;
+        touchState.startX = remaining.clientX;
+        touchState.startY = remaining.clientY;
+        touchState.lastX = remaining.clientX;
+        touchState.lastY = remaining.clientY;
+        touchState.maxDrift = 25; // avoid accidental tap right after lifting 2nd finger
+      }
+    };
+
+    const onTouchCancel = () => {
+      touchState.mode = 'none';
+      touchState.touchId = -1;
+      dragState.down = false;
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -1124,8 +1582,15 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       const forwardX = -Math.sin(target.yaw);
       const forwardZ = -Math.cos(target.yaw);
 
-      target.x = THREE.MathUtils.clamp(target.x + forwardX * step, -limitX, limitX);
-      target.z = THREE.MathUtils.clamp(target.z + forwardZ * step, -limitZ, limitZ);
+      const resolved = resolvePartitionCollisions(
+        target.x + forwardX * step,
+        target.z + forwardZ * step,
+        callbacksRef.current.partitionSpecs,
+        limitX,
+        limitZ
+      );
+      target.x = resolved.x;
+      target.z = resolved.z;
 
       if (Math.abs(e.deltaX) > 2) {
         target.yaw -= e.deltaX * 0.003;
@@ -1162,14 +1627,19 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', onTouchCancel, { passive: true });
     canvas.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', onResize);
 
     const clock = new THREE.Clock();
-    let frameId = 0;
-    let disposed = false;
+    let rafId = 0;
+    let timeoutId = 0;
     let lastWingReport: WingId = 'ultramarine-sanctum';
 
     function afterDraw(cb: () => void) {
@@ -1180,54 +1650,89 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
         if (disposed) return;
         const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
         if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
+          timeoutId = window.setTimeout(poll, 5);
         } else {
           if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          timeoutId = window.setTimeout(cb, 80);
         }
       };
-      frameId = window.setTimeout(poll, 5);
+      timeoutId = window.setTimeout(poll, 5);
+    }
+
+    function scheduleNextFrame() {
+      if (disposed) return;
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
     }
 
     function tick() {
       if (disposed) return;
+      if (callbacksRef.current.isModalOpen || document.hidden) {
+        clock.getDelta();
+        timeoutId = window.setTimeout(() => {
+          if (!disposed) rafId = requestAnimationFrame(tick);
+        }, 180);
+        return;
+      }
+
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
       const target = cameraTargetRef.current;
+      const vKeys = virtualKeysRef.current;
 
-      if (!callbacksRef.current.isModalOpen) {
-        const moveSpeed = 6.0 * dt;
-        const turnSpeed = 1.65 * dt;
-        const limitX = callbacksRef.current.halfX - 2.4;
-        const limitZ = callbacksRef.current.halfZ - 2.4;
+      const moveSpeed = 6.0 * dt;
+      const turnSpeed = 1.65 * dt;
+      const limitX = callbacksRef.current.halfX - 2.4;
+      const limitZ = callbacksRef.current.halfZ - 2.4;
 
-        const forwardX = -Math.sin(target.yaw);
-        const forwardZ = -Math.cos(target.yaw);
-        const rightX = Math.cos(target.yaw);
-        const rightZ = -Math.sin(target.yaw);
+      const forwardX = -Math.sin(target.yaw);
+      const forwardZ = -Math.cos(target.yaw);
+      const rightX = Math.cos(target.yaw);
+      const rightZ = -Math.sin(target.yaw);
 
-        if (keysDown['KeyW'] || keysDown['ArrowUp']) {
-          target.x = THREE.MathUtils.clamp(target.x + forwardX * moveSpeed, -limitX, limitX);
-          target.z = THREE.MathUtils.clamp(target.z + forwardZ * moveSpeed, -limitZ, limitZ);
-        }
-        if (keysDown['KeyS'] || keysDown['ArrowDown']) {
-          target.x = THREE.MathUtils.clamp(target.x - forwardX * moveSpeed, -limitX, limitX);
-          target.z = THREE.MathUtils.clamp(target.z - forwardZ * moveSpeed, -limitZ, limitZ);
-        }
-        if (keysDown['KeyA']) {
-          target.x = THREE.MathUtils.clamp(target.x - rightX * moveSpeed, -limitX, limitX);
-          target.z = THREE.MathUtils.clamp(target.z - rightZ * moveSpeed, -limitZ, limitZ);
-        }
-        if (keysDown['KeyD']) {
-          target.x = THREE.MathUtils.clamp(target.x + rightX * moveSpeed, -limitX, limitX);
-          target.z = THREE.MathUtils.clamp(target.z + rightZ * moveSpeed, -limitZ, limitZ);
-        }
-        if (keysDown['ArrowLeft']) {
-          target.yaw += turnSpeed;
-        }
-        if (keysDown['ArrowRight']) {
-          target.yaw -= turnSpeed;
-        }
+      let nextX = target.x;
+      let nextZ = target.z;
+      let moved = false;
+
+      if (keysDown['KeyW'] || keysDown['ArrowUp'] || vKeys['ArrowUp']) {
+        nextX += forwardX * moveSpeed;
+        nextZ += forwardZ * moveSpeed;
+        moved = true;
+      }
+      if (keysDown['KeyS'] || keysDown['ArrowDown'] || vKeys['ArrowDown']) {
+        nextX -= forwardX * moveSpeed;
+        nextZ -= forwardZ * moveSpeed;
+        moved = true;
+      }
+      if (keysDown['KeyA']) {
+        nextX -= rightX * moveSpeed;
+        nextZ -= rightZ * moveSpeed;
+        moved = true;
+      }
+      if (keysDown['KeyD']) {
+        nextX += rightX * moveSpeed;
+        nextZ += rightZ * moveSpeed;
+        moved = true;
+      }
+      if (moved) {
+        const resolved = resolvePartitionCollisions(
+          nextX,
+          nextZ,
+          callbacksRef.current.partitionSpecs,
+          limitX,
+          limitZ
+        );
+        target.x = resolved.x;
+        target.z = resolved.z;
+      }
+      if (keysDown['ArrowLeft'] || vKeys['ArrowLeft']) {
+        target.yaw += turnSpeed;
+      }
+      if (keysDown['ArrowRight'] || vKeys['ArrowRight']) {
+        target.yaw -= turnSpeed;
       }
 
       const lambda = 7.5;
@@ -1262,12 +1767,6 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
           10,
           dt
         );
-        handle.spotLight.intensity = THREE.MathUtils.damp(
-          handle.spotLight.intensity,
-          isHovered ? handle.baseLightIntensity * 1.35 : handle.baseLightIntensity,
-          10,
-          dt
-        );
       });
 
       pedestalHandles.forEach((handle) => {
@@ -1279,17 +1778,22 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
           10,
           dt
         );
-        handle.spotLight.intensity = THREE.MathUtils.damp(
-          handle.spotLight.intensity,
-          isHovered ? handle.baseLightIntensity * 1.4 : handle.baseLightIntensity,
-          10,
-          dt
-        );
       });
 
       if (motesPoints) {
         motesPoints.rotation.y = elapsed * 0.015;
       }
+
+      const dimFactor = lightingFactorRef.current;
+      ceilingRigResults.forEach((rig) => {
+        rig.animate?.(elapsed);
+        rig.pointLight.intensity = THREE.MathUtils.damp(
+          rig.pointLight.intensity,
+          rig.baseLightIntensity * dimFactor,
+          8,
+          dt
+        );
+      });
 
       const lookDirX = -Math.sin(camState.yaw);
       const lookDirZ = -Math.cos(camState.yaw);
@@ -1305,28 +1809,28 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       }
 
       renderer.render(scene, camera);
-
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
-      }
+      scheduleNextFrame();
     }
 
     if (isSoftwareGl) {
       renderer.render(scene, camera);
       afterDraw(tick);
     } else {
-      frameId = requestAnimationFrame(tick);
+      rafId = requestAnimationFrame(tick);
     }
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      cancelAnimationFrame(rafId);
+      clearTimeout(timeoutId);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchCancel);
       canvas.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -1347,18 +1851,26 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
   useEffect(() => {
     sceneEngineRef.current?.rebuildExhibition();
-  }, [wallGroups, pedestalItems, halfX, halfZ, activeRoom]);
+  }, [wallGroups, partitionGroups, pedestalItems, halfX, halfZ, activeRoom]);
 
-  // Position visitor inside unobstructed North promenade facing the primary wall when entering a room
+  // Position visitor inside unobstructed promenade when entering a room or toggling partitions
   useEffect(() => {
     const target = cameraTargetRef.current;
-    target.x = 0;
+    const desiredZ = partitionSpecs.length > 0 ? -1.4 : -halfZ + 6.4;
+    const resolved = resolvePartitionCollisions(
+      0,
+      desiredZ,
+      partitionSpecs,
+      halfX - 2.4,
+      halfZ - 2.4
+    );
+    target.x = resolved.x;
     target.y = 2.35;
-    target.z = -halfZ + 6.4;
+    target.z = resolved.z;
     target.yaw = shortestAngleTarget(target.yaw, 0);
     target.pitch = -0.01;
     setCenterViewMode(false);
-  }, [activeRoom.id, halfZ]);
+  }, [activeRoom.id, halfX, halfZ, partitionSpecs]);
 
   useEffect(() => {
     const target = cameraTargetRef.current;
@@ -1376,14 +1888,24 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       if (!wing) return;
       const wt = getRectWallTransform(wing.wall, halfX, halfZ);
       const target = cameraTargetRef.current;
-      target.x = wt.inwardX === 0 ? 0 : wt.posX + wt.inwardX * 5.8;
-      target.z = wt.inwardZ === 0 ? 0 : wt.posZ + wt.inwardZ * 5.8;
+      const wallOffset = partitionSpecs.length > 0 && wt.inwardZ !== 0 ? 4.4 : 5.8;
+      const rawX = wt.inwardX === 0 ? 0 : wt.posX + wt.inwardX * wallOffset;
+      const rawZ = wt.inwardZ === 0 ? 0 : wt.posZ + wt.inwardZ * wallOffset;
+      const resolved = resolvePartitionCollisions(
+        rawX,
+        rawZ,
+        partitionSpecs,
+        halfX - 2.4,
+        halfZ - 2.4
+      );
+      target.x = resolved.x;
+      target.z = resolved.z;
       target.yaw = shortestAngleTarget(target.yaw, wt.lookYaw);
       target.pitch = -0.01;
       setCenterViewMode(false);
       setActiveWing(wingId);
     },
-    [halfX, halfZ]
+    [halfX, halfZ, partitionSpecs]
   );
 
   const toggleCenterView = () => {
@@ -1391,15 +1913,30 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     setCenterViewMode(next);
     const target = cameraTargetRef.current;
     if (next) {
-      target.x = 0;
-      target.z = 3.2;
+      const resolved = resolvePartitionCollisions(
+        0,
+        2.8,
+        partitionSpecs,
+        halfX - 2.4,
+        halfZ - 2.4
+      );
+      target.x = resolved.x;
+      target.z = resolved.z;
       target.y = 2.65;
       target.pitch = -0.04;
     } else {
       const wing = GALLERY_WINGS.find((w) => w.id === activeWing) ?? GALLERY_WINGS[0];
       const wt = getRectWallTransform(wing.wall, halfX, halfZ);
-      target.x = wt.inwardX === 0 ? 0 : wt.posX + wt.inwardX * 5.8;
-      target.z = wt.inwardZ === 0 ? 0 : wt.posZ + wt.inwardZ * 5.8;
+      const wallOffset = partitionSpecs.length > 0 && wt.inwardZ !== 0 ? 4.4 : 5.8;
+      const resolved = resolvePartitionCollisions(
+        wt.inwardX === 0 ? 0 : wt.posX + wt.inwardX * wallOffset,
+        wt.inwardZ === 0 ? 0 : wt.posZ + wt.inwardZ * wallOffset,
+        partitionSpecs,
+        halfX - 2.4,
+        halfZ - 2.4
+      );
+      target.x = resolved.x;
+      target.z = resolved.z;
       target.y = 2.35;
       target.pitch = -0.01;
     }
@@ -1426,8 +1963,31 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     target.x = nextArt.viewCamX;
     target.z = nextArt.viewCamZ;
     target.yaw = shortestAngleTarget(target.yaw, nextArt.viewYaw);
-    target.pitch = nextArt.placement === 'pedestal' ? -0.12 : 0.01;
+    target.pitch =
+      nextArt.artwork.kind === 'book'
+        ? -0.22
+        : nextArt.placement === 'pedestal'
+        ? -0.12
+        : 0.01;
     setCenterViewMode(false);
+  };
+
+  const focusPlacedArtwork = (placed: PlacedArtifact360, openInspect: boolean) => {
+    const target = cameraTargetRef.current;
+    target.x = placed.viewCamX;
+    target.z = placed.viewCamZ;
+    target.yaw = shortestAngleTarget(target.yaw, placed.viewYaw);
+    target.pitch =
+      placed.artwork.kind === 'book'
+        ? -0.22
+        : placed.placement === 'pedestal'
+        ? -0.12
+        : 0.01;
+    setCenterViewMode(false);
+    setCatalogueOpen(false);
+    if (openInspect) {
+      onInspectArtwork(placed.artwork);
+    }
   };
 
   const hoveredArtwork = useMemo(
@@ -1435,10 +1995,45 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
     [artworks, hoveredArtworkId]
   );
 
+  const bindVirtualHold = (keyCode: string) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture unsupported
+      }
+      virtualKeysRef.current[keyCode] = true;
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      virtualKeysRef.current[keyCode] = false;
+    },
+    onPointerCancel: () => {
+      virtualKeysRef.current[keyCode] = false;
+    },
+    onLostPointerCapture: () => {
+      virtualKeysRef.current[keyCode] = false;
+    },
+    onTouchStart: (e: React.TouchEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      virtualKeysRef.current[keyCode] = true;
+    },
+    onTouchEnd: (e: React.TouchEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      virtualKeysRef.current[keyCode] = false;
+    },
+    onTouchCancel: () => {
+      virtualKeysRef.current[keyCode] = false;
+    },
+  });
+
   if (webglError) {
     return (
       <main
-        className="relative h-screen w-full pt-24 pb-16 px-6 flex flex-col items-center justify-center text-center"
+        className="relative min-h-[100dvh] w-full pt-20 sm:pt-24 pb-16 px-4 sm:px-6 flex flex-col items-center justify-center text-center"
         style={{ backgroundColor: palette.bg }}
       >
         <p
@@ -1447,10 +2042,10 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
         >
           Spatial Renderer Unavailable
         </p>
-        <h2 className="mt-3 font-serif text-3xl" style={{ color: palette.text }}>
+        <h2 className="mt-3 font-serif text-2xl sm:text-3xl" style={{ color: palette.text }}>
           3D Viewing Engine Could Not Initialize
         </h2>
-        <div className="mt-8 grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-3xl">
+        <div className="mt-8 grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-4 max-w-3xl w-full">
           {roomArtworks.map((art) => (
             <button
               key={art.id}
@@ -1482,35 +2077,35 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
 
   return (
     <main
-      className="relative h-screen w-full overflow-hidden"
+      className="relative h-[100dvh] w-full overflow-hidden touch-none select-none"
       style={{ backgroundColor: palette.bg }}
     >
       {/* Dedicated 360° WebGL Long Hall Mount */}
       <div
         ref={mountRef}
-        className="absolute inset-0 w-full h-full"
+        className="absolute inset-0 w-full h-full touch-none"
         aria-label={`360 Degree Museum Gallery — ${activeRoom.roomTitle}`}
       />
 
       {/* Active Gallery Room Plate Top-Left */}
       <div
-        className="fixed top-20 left-6 z-20 px-4 py-2.5 border flex items-center gap-4"
+        className="fixed top-16 sm:top-20 left-3 right-3 sm:right-auto sm:left-6 sm:max-w-sm z-20 px-3 sm:px-4 py-2 sm:py-2.5 border flex items-center justify-between gap-3"
         style={{
           backgroundColor: palette.surfaceDeep,
           borderColor: palette.border,
         }}
       >
-        <div>
+        <div className="min-w-0">
           <p
-            className="text-[10px] font-mono uppercase tracking-[0.2em] flex items-center gap-1.5"
+            className="text-[10px] font-mono uppercase tracking-[0.18em] flex items-center gap-1.5 truncate"
             style={{ color: palette.secondaryAccent }}
           >
-            <span>
+            <span className="truncate">
               {selectedArtist ? `Artist Monograph · ${selectedArtist}` : activeRoom.artistName}
             </span>
             {!selectedArtist && activeRoom.isExclusiveSanctum && (
               <span
-                className="inline-flex items-center gap-1 normal-case tracking-normal"
+                className="inline-flex items-center gap-1 normal-case tracking-normal shrink-0"
                 style={{ color: palette.mutedText }}
               >
                 <Lock className="w-2.5 h-2.5" aria-hidden="true" />
@@ -1519,7 +2114,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
             )}
           </p>
           <p
-            className="font-serif text-base leading-tight mt-0.5"
+            className="font-serif text-sm sm:text-base leading-tight mt-0.5 truncate"
             style={{ color: palette.text }}
           >
             {selectedArtist ? `${roomArtworks.length} Catalogued Works` : activeRoom.roomTitle}
@@ -1530,11 +2125,12 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
           <button
             type="button"
             onClick={onClearArtistFilter}
-            className="inline-flex items-center gap-1 text-[11px] uppercase tracking-[0.14em] hover:opacity-80"
+            className="inline-flex items-center gap-1 text-[11px] uppercase tracking-[0.14em] hover:opacity-80 shrink-0"
             style={{ color: palette.text }}
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Return to Gallery</span>
+            <span className="hidden sm:inline">Return to Gallery</span>
+            <span className="sm:hidden">Reset</span>
           </button>
         ) : (
           curatorMode &&
@@ -1542,7 +2138,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
             <button
               type="button"
               onClick={onOpenRoomDecor}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] border transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] border transition-colors shrink-0"
               style={{
                 borderColor: palette.accent,
                 color: palette.secondaryAccent,
@@ -1559,20 +2155,20 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       {/* Subtle Hover Catalogue Plaque */}
       {hoveredArtwork && !isModalOpen && (
         <div
-          className="pointer-events-none fixed bottom-28 left-1/2 -translate-x-1/2 z-20 px-6 py-2.5 border text-center shadow-2xl"
+          className="pointer-events-none fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-20 max-w-[92vw] px-4 sm:px-6 py-2.5 border text-center shadow-2xl"
           style={{
             backgroundColor: palette.surfaceDeep,
             borderColor: palette.border,
           }}
         >
           <p
-            className="font-serif text-lg leading-tight whitespace-nowrap"
+            className="font-serif text-base sm:text-lg leading-tight truncate"
             style={{ color: palette.text }}
           >
             {hoveredArtwork.title}
           </p>
           <p
-            className="mt-1 text-[10px] font-mono uppercase tracking-[0.18em] whitespace-nowrap"
+            className="mt-1 text-[10px] font-mono uppercase tracking-[0.16em] truncate"
             style={{ color: palette.secondaryAccent }}
           >
             {hoveredArtwork.accessionNumber} · {hoveredArtwork.artist} · Inspect Work
@@ -1583,48 +2179,138 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
       {/* Registrar Quick-Edit Bar when Hovering in Registrar Mode */}
       {curatorMode && canEditActiveRoom && hoveredArtwork && !isModalOpen && (
         <div
-          className="fixed top-20 right-6 z-20 border px-3 py-2 flex items-center gap-2"
+          className="fixed top-[7.75rem] left-3 right-3 sm:top-20 sm:left-auto sm:right-6 sm:w-auto z-20 border px-3 py-2 flex flex-wrap items-center justify-between sm:justify-start gap-2"
           style={{
             backgroundColor: palette.surfaceDeep,
             borderColor: palette.border,
           }}
         >
-          <span className="text-xs max-w-[160px] truncate" style={{ color: palette.text }}>
+          <span className="text-xs max-w-[150px] truncate" style={{ color: palette.text }}>
             {hoveredArtwork.title}
           </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(hoveredArtwork.kind === 'collage' || hoveredArtwork.kind === 'video') &&
+              onResizeArtwork && (
+                <div
+                  className="flex items-center gap-1 pr-1.5 mr-1 border-r"
+                  style={{ borderColor: palette.borderSubtle }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onResizeArtwork(hoveredArtwork.id, -0.1)}
+                    disabled={(hoveredArtwork.displayScale ?? 1) <= 0.51}
+                    className="p-1 border disabled:opacity-35 hover:opacity-100"
+                    style={{ borderColor: palette.border, color: palette.text }}
+                    title="Decrease wall display size"
+                    aria-label="Decrease artwork size"
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <span
+                    className="font-mono tabular-nums text-[10px] min-w-[34px] text-center"
+                    style={{ color: palette.secondaryAccent }}
+                    title="Wall display scale"
+                  >
+                    {Math.round(getArtworkDisplayScale(hoveredArtwork) * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onResizeArtwork(hoveredArtwork.id, 0.1)}
+                    disabled={(hoveredArtwork.displayScale ?? 1) >= 1.79}
+                    className="p-1 border disabled:opacity-35 hover:opacity-100"
+                    style={{ borderColor: palette.border, color: palette.text }}
+                    title="Increase wall display size"
+                    aria-label="Increase artwork size"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+            <button
+              type="button"
+              onClick={() => onMoveArtwork(hoveredArtwork.id, 'prev')}
+              className="p-1 opacity-75 hover:opacity-100"
+              style={{ color: palette.mutedText }}
+              title="Move earlier in sequence"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onEditArtwork(hoveredArtwork)}
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase tracking-[0.12em]"
+              style={{ color: palette.secondaryAccent }}
+            >
+              <Pencil className="w-3 h-3" aria-hidden="true" />
+              <span>Edit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onMoveArtwork(hoveredArtwork.id, 'next')}
+              className="p-1 opacity-75 hover:opacity-100"
+              style={{ color: palette.mutedText }}
+              title="Move later in sequence"
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Touch Walk & Turn Controls (shown on touch devices / coarse pointers) */}
+      {showTouchPad && !hudCollapsed && !isModalOpen && !catalogueOpen && (
+        <div
+          className="fixed bottom-24 left-3 z-20 grid grid-cols-3 gap-1 p-1.5 border select-none touch-none shadow-2xl"
+          style={{
+            backgroundColor: palette.surfaceDeep,
+            borderColor: palette.border,
+          }}
+          aria-label="Touch gallery movement controls"
+        >
+          <div />
           <button
             type="button"
-            onClick={() => onMoveArtwork(hoveredArtwork.id, 'prev')}
-            className="p-1 opacity-75 hover:opacity-100"
-            style={{ color: palette.mutedText }}
-            title="Move earlier in sequence"
+            aria-label="Walk forward"
+            {...bindVirtualHold('ArrowUp')}
+            className="w-10 h-10 sm:w-11 sm:h-11 border flex items-center justify-center active:opacity-70 touch-none"
+            style={{ borderColor: palette.border, color: palette.text, backgroundColor: palette.surface }}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ChevronUp className="w-4 h-4" />
+          </button>
+          <div />
+          <button
+            type="button"
+            aria-label="Turn left"
+            {...bindVirtualHold('ArrowLeft')}
+            className="w-10 h-10 sm:w-11 sm:h-11 border flex items-center justify-center active:opacity-70 touch-none"
+            style={{ borderColor: palette.border, color: palette.text, backgroundColor: palette.surface }}
+          >
+            <ChevronLeft className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => onEditArtwork(hoveredArtwork)}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] uppercase tracking-[0.12em]"
-            style={{ color: palette.secondaryAccent }}
+            aria-label="Walk backward"
+            {...bindVirtualHold('ArrowDown')}
+            className="w-10 h-10 sm:w-11 sm:h-11 border flex items-center justify-center active:opacity-70 touch-none"
+            style={{ borderColor: palette.border, color: palette.text, backgroundColor: palette.surface }}
           >
-            <Pencil className="w-3 h-3" aria-hidden="true" />
-            <span>Edit</span>
+            <ChevronDown className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => onMoveArtwork(hoveredArtwork.id, 'next')}
-            className="p-1 opacity-75 hover:opacity-100"
-            style={{ color: palette.mutedText }}
-            title="Move later in sequence"
+            aria-label="Turn right"
+            {...bindVirtualHold('ArrowRight')}
+            className="w-10 h-10 sm:w-11 sm:h-11 border flex items-center justify-center active:opacity-70 touch-none"
+            style={{ borderColor: palette.border, color: palette.text, backgroundColor: palette.surface }}
           >
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       )}
 
       {/* Collapsible Unified Institutional Navigation Dock */}
       <div
-        className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[95vw] transition-transform duration-300 ${
+        className={`fixed bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1rem)] sm:w-auto max-w-[96vw] transition-transform duration-300 ${
           hudCollapsed ? 'translate-y-[calc(100%-30px)]' : 'translate-y-0'
         }`}
       >
@@ -1654,7 +2340,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
         </div>
 
         <div
-          className={`px-4 sm:px-6 py-2.5 border shadow-2xl flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar transition-opacity duration-200 ${
+          className={`px-3 sm:px-6 py-2 sm:py-2.5 border shadow-2xl flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar transition-opacity duration-200 ${
             hudCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
           style={{
@@ -1668,7 +2354,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
                 aria-label="Select Exhibition Gallery"
                 value={activeRoom.id}
                 onChange={(e) => onSelectRoom(e.target.value)}
-                className="px-2.5 py-1.5 border text-xs bg-transparent focus:outline-none shrink-0"
+                className="px-2.5 py-1.5 border text-base sm:text-xs bg-transparent focus:outline-none shrink-0 max-w-[155px] sm:max-w-[200px]"
                 style={{
                   backgroundColor: palette.surface,
                   borderColor: palette.border,
@@ -1696,7 +2382,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
             <div
               role="tablist"
               aria-label="Gallery Elevations"
-              className="flex items-center gap-3 sm:gap-4 shrink-0"
+              className="flex items-center gap-2.5 sm:gap-4 shrink-0"
             >
               {GALLERY_WINGS.map((wing) => {
                 const isActive = activeWing === wing.id;
@@ -1707,19 +2393,22 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => jumpToWing(wing.id)}
-                    className="relative py-1.5 text-left transition-colors whitespace-nowrap shrink-0"
+                    className="relative py-1.5 px-1 sm:px-0 text-left transition-colors whitespace-nowrap shrink-0"
                     style={{
                       color: isActive ? palette.text : palette.mutedText,
                     }}
                   >
                     <span
-                      className="font-mono tabular-nums text-[10px] tracking-[0.14em] mr-1.5"
+                      className="font-mono tabular-nums text-[10px] tracking-[0.14em] mr-1 sm:mr-1.5"
                       style={{ color: palette.secondaryAccent }}
                     >
                       {wing.romanNumeral}
                     </span>
-                    <span className="text-[11px] uppercase tracking-[0.12em]">
+                    <span className="hidden sm:inline text-[11px] uppercase tracking-[0.12em]">
                       {wing.name}
+                    </span>
+                    <span className="sm:hidden text-[11px] uppercase tracking-[0.1em]">
+                      {wing.wall.charAt(0)}
                     </span>
                     {isActive && (
                       <span
@@ -1739,7 +2428,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
             style={{ backgroundColor: palette.borderSubtle }}
           />
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => stepArtwork360(-1)}
@@ -1771,7 +2460,7 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
             <button
               type="button"
               onClick={toggleCenterView}
-              className="inline-flex items-center gap-1.5 px-3 py-2 border text-[11px] uppercase tracking-[0.12em] whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 border text-[11px] uppercase tracking-[0.12em] whitespace-nowrap transition-colors"
               style={{
                 borderColor: centerViewMode ? palette.accent : palette.border,
                 color: centerViewMode ? palette.text : palette.mutedText,
@@ -1782,21 +2471,63 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
               {centerViewMode ? (
                 <>
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Elevation View</span>
+                  <span className="hidden sm:inline">Elevation View</span>
+                  <span className="sm:hidden">Wall</span>
                 </>
               ) : (
                 <>
                   <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Rotunda Center</span>
+                  <span className="hidden sm:inline">Rotunda Center</span>
+                  <span className="sm:hidden">Center</span>
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setLightingMode((m) =>
+                  m === 'gallery' ? 'bright' : m === 'bright' ? 'candle' : 'gallery'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 border text-[11px] uppercase tracking-[0.12em] whitespace-nowrap transition-colors"
+              style={{
+                borderColor: lightingMode !== 'gallery' ? palette.accent : palette.border,
+                color: lightingMode !== 'gallery' ? palette.secondaryAccent : palette.mutedText,
+                backgroundColor: lightingMode !== 'gallery' ? palette.hoverBg : 'transparent',
+              }}
+              title="Cycle chandelier & gallery illumination"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">
+                {lightingMode === 'candle'
+                  ? 'Candle Dim'
+                  : lightingMode === 'bright'
+                  ? 'Bright Chandeliers'
+                  : 'Chandeliers'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCatalogueOpen((o) => !o)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 border text-[11px] uppercase tracking-[0.12em] whitespace-nowrap transition-colors"
+              style={{
+                borderColor: catalogueOpen ? palette.accent : palette.border,
+                color: catalogueOpen ? palette.text : palette.mutedText,
+                backgroundColor: catalogueOpen ? palette.hoverBg : 'transparent',
+              }}
+              title="Browse room catalogue & interactive books"
+            >
+              <List className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Index ({allPlaced.length})</span>
             </button>
 
             {curatorMode && canEditActiveRoom && (
               <button
                 type="button"
                 onClick={() => onOpenAddArtwork(activeWing)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-[11px] font-medium uppercase tracking-[0.12em] whitespace-nowrap transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-[11px] font-medium uppercase tracking-[0.12em] whitespace-nowrap transition-colors"
                 style={{
                   backgroundColor: palette.accent,
                   color: palette.accentText,
@@ -1816,6 +2547,93 @@ export const Museum3DScene: React.FC<Museum3DSceneProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Room Catalogue Quick-Jump Drawer */}
+      {catalogueOpen && !isModalOpen && (
+        <div
+          className="fixed bottom-20 sm:bottom-24 right-3 left-3 sm:left-auto sm:right-6 sm:w-[360px] max-h-[55dvh] z-40 border shadow-2xl flex flex-col"
+          style={{
+            backgroundColor: palette.surfaceDeep,
+            borderColor: palette.border,
+            color: palette.text,
+          }}
+        >
+          <div
+            className="px-4 py-3 border-b flex items-center justify-between gap-2"
+            style={{ borderColor: palette.borderSubtle }}
+          >
+            <div>
+              <p
+                className="text-[10px] font-mono uppercase tracking-[0.18em]"
+                style={{ color: palette.secondaryAccent }}
+              >
+                Chamber Catalogue · {allPlaced.length} Works
+              </p>
+              <p className="font-serif text-base truncate">{activeRoom.roomTitle}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCatalogueOpen(false)}
+              className="p-1.5 border"
+              style={{ borderColor: palette.border, color: palette.mutedText }}
+              aria-label="Close catalogue index"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto museum-scroll p-2.5 space-y-1.5">
+            {allPlaced.map((placed) => {
+              const isBookItem = placed.artwork.kind === 'book';
+              return (
+                <div
+                  key={placed.artwork.id}
+                  className="p-2.5 border flex items-center justify-between gap-2.5"
+                  style={{
+                    backgroundColor: palette.surface,
+                    borderColor: palette.borderSubtle,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => focusPlacedArtwork(placed, false)}
+                    className="min-w-0 flex-1 text-left hover:opacity-80"
+                  >
+                    <p
+                      className="text-[10px] font-mono uppercase tracking-[0.14em] flex items-center gap-1"
+                      style={{ color: palette.secondaryAccent }}
+                    >
+                      {isBookItem && <BookOpen className="w-3 h-3 shrink-0" />}
+                      <span>
+                        {placed.artwork.accessionNumber} ·{' '}
+                        {isBookItem
+                          ? 'Book'
+                          : placed.placement === 'pedestal'
+                          ? '3D Relic'
+                          : placed.wing.wall}
+                      </span>
+                    </p>
+                    <p className="font-serif text-sm truncate" style={{ color: palette.text }}>
+                      {placed.artwork.title}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => focusPlacedArtwork(placed, true)}
+                    className="px-2.5 py-1 border text-[10px] uppercase tracking-[0.12em] shrink-0"
+                    style={{
+                      borderColor: palette.accent,
+                      color: palette.secondaryAccent,
+                      backgroundColor: palette.hoverBg,
+                    }}
+                  >
+                    {isBookItem ? 'Read' : 'Open'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </main>
   );
 };

@@ -63,13 +63,17 @@ service cloud.firestore {
           'floatingMotes', 'fogDensity'
         ])
         && aes.keys().hasOnly([
-          'presetId', 'wallColor', 'floorColor', 'accentColor', 'secondaryAccentColor',
-          'wallPattern', 'floorFinish', 'seatingStyle', 'showColumns', 'ceilingRig',
-          'floatingMotes', 'fogDensity'
+          'presetId', 'wallColor', 'floorColor', 'ceilingColor', 'accentColor', 'secondaryAccentColor',
+          'wallPattern', 'floorFinish', 'ceilingPattern',
+          'wallImageUrl', 'floorImageUrl', 'ceilingImageUrl',
+          'wallImageFit', 'floorImageFit', 'ceilingImageFit',
+          'seatingStyle', 'partitionLayout',
+          'showColumns', 'ceilingRig', 'floatingMotes', 'fogDensity'
         ])
         && aes.presetId is string && aes.presetId.size() >= 1 && aes.presetId.size() <= 64
         && isValidHexOrEmpty(aes.wallColor)
         && isValidHexOrEmpty(aes.floorColor)
+        && (!('ceilingColor' in aes) || isValidHexOrEmpty(aes.ceilingColor))
         && isValidHexOrEmpty(aes.accentColor)
         && isValidHexOrEmpty(aes.secondaryAccentColor)
         && aes.wallPattern in [
@@ -83,9 +87,29 @@ service cloud.firestore {
           'gothic-flagstone', 'vampire-crimson-carpet', 'renaissance-checkered',
           'versailles-parquet', 'nero-marquina', 'brutalist-concrete'
         ]
-        && aes.seatingStyle in ['octagonal-benches', 'linear-benches', 'minimal-none']
+        && (!('ceilingPattern' in aes) || aes.ceilingPattern in [
+          'plain-plaster', 'coffered-caissons', 'gothic-rib-vault',
+          'starlight-fresco', 'timber-beams', 'baroque-stucco'
+        ])
+        && (!('wallImageUrl' in aes) || (aes.wallImageUrl is string && aes.wallImageUrl.size() <= 280000))
+        && (!('floorImageUrl' in aes) || (aes.floorImageUrl is string && aes.floorImageUrl.size() <= 280000))
+        && (!('ceilingImageUrl' in aes) || (aes.ceilingImageUrl is string && aes.ceilingImageUrl.size() <= 280000))
+        && (!('wallImageFit' in aes) || aes.wallImageFit in ['cover', 'tile'])
+        && (!('floorImageFit' in aes) || aes.floorImageFit in ['cover', 'tile'])
+        && (!('ceilingImageFit' in aes) || aes.ceilingImageFit in ['cover', 'tile'])
+        && aes.seatingStyle in [
+          'royal-thrones', 'imperial-settees', 'baroque-fauteuils',
+          'tufted-ottomans', 'marble-divans', 'octagonal-benches',
+          'linear-benches', 'minimal-none'
+        ]
+        && (!('partitionLayout' in aes) || aes.partitionLayout in [
+          'none', 'twin-monoliths', 'staggered-baffles', 'central-cross'
+        ])
         && aes.showColumns is bool
-        && aes.ceilingRig in ['oculus-ring', 'track-beams', 'suspended-halos']
+        && aes.ceilingRig in [
+          'crystal-chandelier', 'wrought-iron-chandelier', 'brass-candelabra',
+          'oculus-ring', 'suspended-halos', 'track-beams'
+        ]
         && aes.floatingMotes is bool
         && aes.fogDensity is number && aes.fogDensity >= 0.002 && aes.fogDensity <= 0.05;
     }
@@ -126,14 +150,15 @@ service cloud.firestore {
           'id', 'roomId', 'ownerUid', 'kind', 'placement', 'accessionNumber',
           'title', 'artist', 'year', 'medium', 'dimensions', 'artistNote',
           'imageUrl', 'videoUrl', 'videoPreset', 'modelUrl', 'sculpturePreset',
-          'hasVitrine', 'accentColor', 'wing', 'frameStyle', 'matStyle',
-          'spotlightIntensity', 'aspectRatio', 'isPublic', 'sortOrder',
+          'hasVitrine', 'accentColor', 'bookCoverColor', 'bookSubtitle', 'bookChapters',
+          'wing', 'frameStyle', 'matStyle',
+          'spotlightIntensity', 'displayScale', 'aspectRatio', 'isPublic', 'sortOrder',
           'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == artworkId && isValidId(data.id)
         && isValidId(data.roomId)
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
-        && data.kind in ['collage', 'video', 'sculpture-3d', 'installation']
+        && data.kind in ['collage', 'video', 'sculpture-3d', 'installation', 'book']
         && data.placement in ['wall', 'pedestal']
         && data.accessionNumber is string && data.accessionNumber.size() >= 1 && data.accessionNumber.size() <= 40
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
@@ -149,10 +174,33 @@ service cloud.firestore {
         && (!('sculpturePreset' in data) || (data.sculpturePreset is string && data.sculpturePreset.size() <= 40))
         && (!('hasVitrine' in data) || data.hasVitrine is bool)
         && (!('accentColor' in data) || isValidHexOrEmpty(data.accentColor))
-        && data.wing in ['ultramarine-sanctum', 'obsidian-hall', 'nocturne-cuts', 'midnight-analog']
+        && (!('bookCoverColor' in data) || isValidHexOrEmpty(data.bookCoverColor))
+        && (!('bookSubtitle' in data) || (data.bookSubtitle is string && data.bookSubtitle.size() <= 160))
+        && (!('bookChapters' in data) || (
+          data.bookChapters is list
+          && data.bookChapters.size() <= 30
+          && (
+            data.bookChapters.size() == 0
+            || (
+              data.bookChapters[0] is map
+              && data.bookChapters[0].keys().hasOnly(['id', 'title', 'epigraph', 'body'])
+              && data.bookChapters[0].title is string && data.bookChapters[0].title.size() <= 160
+              && data.bookChapters[0].body is string && data.bookChapters[0].body.size() <= 12000
+            )
+          )
+        ))
+        && data.wing in [
+          'ultramarine-sanctum',
+          'obsidian-hall',
+          'nocturne-cuts',
+          'midnight-analog',
+          'center-partition-a',
+          'center-partition-b'
+        ]
         && data.frameStyle in ['antique-brass', 'shou-sugi-ban', 'matte-obsidian', 'backlit-floating']
         && data.matStyle in ['none', 'cream', 'charcoal']
         && data.spotlightIntensity is number && data.spotlightIntensity >= 0.3 && data.spotlightIntensity <= 1.5
+        && (!('displayScale' in data) || (data.displayScale is number && data.displayScale >= 0.5 && data.displayScale <= 1.8))
         && (!('aspectRatio' in data) || data.aspectRatio in ['portrait', 'landscape', 'square'])
         && data.isPublic is bool
         && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000000
@@ -300,8 +348,9 @@ service cloud.firestore {
           'roomId', 'kind', 'placement', 'title', 'artist', 'year',
           'medium', 'dimensions', 'artistNote', 'imageUrl', 'videoUrl',
           'videoPreset', 'modelUrl', 'sculpturePreset', 'hasVitrine',
-          'accentColor', 'wing', 'frameStyle', 'matStyle',
-          'spotlightIntensity', 'aspectRatio', 'isPublic', 'sortOrder', 'updatedAt'
+          'accentColor', 'bookCoverColor', 'bookSubtitle', 'bookChapters',
+          'wing', 'frameStyle', 'matStyle',
+          'spotlightIntensity', 'displayScale', 'aspectRatio', 'isPublic', 'sortOrder', 'updatedAt'
         ])
         && incoming().id == existing().id
         && incoming().ownerUid == existing().ownerUid

@@ -11,11 +11,13 @@ import {
   Play,
   Pause,
   RotateCw,
+  BookOpen,
 } from 'lucide-react';
 import { ArtistRoom, Artwork, FrameStyle } from '../types/museum';
 import { GALLERY_WINGS } from '../data/defaultExhibition';
 import { getFrameContainerStyle, getMatPaddingClass } from './GalleryFrame';
 import { SculptureInspectorCanvas } from './SculptureInspectorCanvas';
+import { InteractiveBookView } from './InteractiveBookView';
 import { drawProceduralVideoFrame } from '../three/proceduralMedia';
 import { deriveRoomThemePalette } from '../utils/theme';
 
@@ -27,7 +29,11 @@ interface InspectionModalProps {
   onSelectArtwork: (artwork: Artwork) => void;
   onFilterByArtist: (artist: string) => void;
   canEdit: boolean;
+  canEditRoom: boolean;
+  isSignedIn: boolean;
   onEditArtwork: (artwork: Artwork) => void;
+  onUpdateArtwork: (artwork: Artwork) => void;
+  onRequestAuth: () => void;
 }
 
 const FRAME_LABELS: Record<FrameStyle, string> = {
@@ -45,7 +51,11 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
   onSelectArtwork,
   onFilterByArtist,
   canEdit,
+  canEditRoom,
+  isSignedIn,
   onEditArtwork,
+  onUpdateArtwork,
+  onRequestAuth,
 }) => {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -54,6 +64,18 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
   const [autoRotate3D, setAutoRotate3D] = useState(true);
 
   const panOrigin = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
+  const touchZoomRef = useRef({
+    pinching: false,
+    startDist: 0,
+    startZoom: 1,
+  });
+  const touchTapRef = useRef({
+    lastTapMs: 0,
+    startX: 0,
+    startY: 0,
+    moved: false,
+    wasPinch: false,
+  });
   const procCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const currentIndex = artwork ? artworks.findIndex((a) => a.id === artwork.id) : -1;
@@ -116,14 +138,15 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
 
   useEffect(() => {
     if (!artwork) return;
+    const isBookArtifact = artwork.kind === 'book';
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
-      } else if (e.key === 'ArrowLeft' && prevArtwork) {
+      } else if (!isBookArtifact && e.key === 'ArrowLeft' && prevArtwork) {
         e.preventDefault();
         onSelectArtwork(prevArtwork);
-      } else if (e.key === 'ArrowRight' && nextArtwork) {
+      } else if (!isBookArtifact && e.key === 'ArrowRight' && nextArtwork) {
         e.preventDefault();
         onSelectArtwork(nextArtwork);
       }
@@ -136,6 +159,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
 
   const isCollage = artwork.kind === 'collage';
   const isVideo = artwork.kind === 'video';
+  const isBook = artwork.kind === 'book';
   const is3D = artwork.kind === 'sculpture-3d' || artwork.kind === 'installation';
 
   const adjustZoom = (delta: number) => {
@@ -190,6 +214,102 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
     }
   };
 
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isCollage) return;
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      touchZoomRef.current = {
+        pinching: true,
+        startDist: Math.hypot(dx, dy),
+        startZoom: zoom,
+      };
+      touchTapRef.current.wasPinch = true;
+      touchTapRef.current.moved = true;
+      setIsPanning(false);
+    } else if (e.touches.length === 1) {
+      touchTapRef.current.startX = e.touches[0].clientX;
+      touchTapRef.current.startY = e.touches[0].clientY;
+      touchTapRef.current.moved = false;
+      touchTapRef.current.wasPinch = false;
+      if (zoom > 1) {
+        setIsPanning(true);
+        panOrigin.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          panX: pan.x,
+          panY: pan.y,
+        };
+      }
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isCollage) return;
+    if (e.touches.length === 2 && touchZoomRef.current.pinching) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (touchZoomRef.current.startDist > 0) {
+        const next = Math.min(
+          Math.max(
+            Number(
+              (
+                touchZoomRef.current.startZoom *
+                (dist / touchZoomRef.current.startDist)
+              ).toFixed(2)
+            ),
+            1
+          ),
+          4
+        );
+        setZoom(next);
+        if (next <= 1.02) setPan({ x: 0, y: 0 });
+      }
+    } else if (e.touches.length === 1) {
+      const shiftX = e.touches[0].clientX - touchTapRef.current.startX;
+      const shiftY = e.touches[0].clientY - touchTapRef.current.startY;
+      if (Math.hypot(shiftX, shiftY) > 10) {
+        touchTapRef.current.moved = true;
+      }
+      if (isPanning && zoom > 1) {
+        const dx = e.touches[0].clientX - panOrigin.current.x;
+        const dy = e.touches[0].clientY - panOrigin.current.y;
+        const maxOffset = (zoom - 1) * 260;
+        setPan({
+          x: Math.min(Math.max(panOrigin.current.panX + dx, -maxOffset), maxOffset),
+          y: Math.min(Math.max(panOrigin.current.panY + dy, -maxOffset), maxOffset),
+        });
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (
+      isCollage &&
+      e.touches.length === 0 &&
+      !touchTapRef.current.moved &&
+      !touchTapRef.current.wasPinch
+    ) {
+      const now = Date.now();
+      if (now - touchTapRef.current.lastTapMs < 320) {
+        touchTapRef.current.lastTapMs = 0;
+        if (zoom > 1) {
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+        } else {
+          setZoom(2.2);
+        }
+      } else {
+        touchTapRef.current.lastTapMs = now;
+      }
+    }
+    if (e.touches.length === 0) {
+      touchZoomRef.current.pinching = false;
+      setIsPanning(false);
+    }
+  };
+
   const wingObj = GALLERY_WINGS.find((w) => w.id === artwork.wing);
   const frameSpec = getFrameContainerStyle(artwork.frameStyle);
   const matClass = getMatPaddingClass(artwork.matStyle);
@@ -206,9 +326,9 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={`Inspecting ${artwork.title} by ${artwork.artist}`}
-        className="fixed inset-0 z-50 flex flex-col lg:flex-row overflow-hidden"
+        className="fixed inset-0 h-[100dvh] z-50 flex flex-col lg:flex-row overflow-hidden"
         style={{
-          backgroundColor: palette.isLight ? 'rgba(248, 247, 243, 0.98)' : `${palette.bg}f8`,
+          backgroundColor: palette.isLight ? 'rgba(240, 237, 230, 0.98)' : `${palette.bg}f8`,
           color: palette.text,
         }}
       >
@@ -216,7 +336,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close inspection view"
-          className="absolute top-4 right-4 sm:top-6 sm:right-6 z-30 inline-flex items-center gap-2 px-3.5 py-2 border text-xs uppercase tracking-[0.14em] transition-opacity hover:opacity-80 focus-visible:outline-none"
+          className="absolute top-3 right-3 sm:top-6 sm:right-6 z-30 inline-flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 border text-xs uppercase tracking-[0.14em] transition-opacity hover:opacity-80 focus-visible:outline-none"
           style={{
             backgroundColor: palette.surface,
             borderColor: palette.border,
@@ -234,14 +354,21 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
           onMouseMove={handlePointerMove}
           onMouseUp={handlePointerUp}
           onMouseLeave={handlePointerUp}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
           onDoubleClick={handleDoubleClick}
-          className={`relative flex-1 h-[55vh] lg:h-full flex items-center justify-center p-6 sm:p-12 overflow-hidden select-none ${
+          className={`relative flex-1 ${
+            isBook ? 'h-[62dvh]' : 'h-[46dvh]'
+          } lg:h-full flex items-center justify-center p-4 pt-14 sm:p-10 overflow-hidden select-none ${
             isCollage
-              ? zoom > 1
-                ? isPanning
-                  ? 'cursor-grabbing'
-                  : 'cursor-grab'
-                : 'cursor-zoom-in'
+              ? `touch-none ${
+                  zoom > 1
+                    ? isPanning
+                      ? 'cursor-grabbing'
+                      : 'cursor-grab'
+                    : 'cursor-zoom-in'
+                }`
               : ''
           }`}
         >
@@ -255,8 +382,19 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
             />
           )}
 
-          {is3D ? (
-            <div className="relative w-full h-full max-w-[720px] max-h-[68vh]">
+          {isBook ? (
+            <div className="relative w-full h-full flex items-center justify-center">
+              <InteractiveBookView
+                artwork={artwork}
+                palette={palette}
+                canEdit={canEditRoom}
+                isSignedIn={isSignedIn}
+                onUpdateBook={onUpdateArtwork}
+                onRequestAuth={onRequestAuth}
+              />
+            </div>
+          ) : is3D ? (
+            <div className="relative w-full h-full max-w-[720px] max-h-[36dvh] lg:max-h-[68vh]">
               <SculptureInspectorCanvas
                 artwork={artwork}
                 aesthetic={activeRoom.aesthetic}
@@ -270,7 +408,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
               transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
               className={`relative w-full max-w-[780px] ${shadowClass} border p-2`}
               style={{
-                backgroundColor: palette.isLight ? '#FFFFFF' : '#060810',
+                backgroundColor: palette.isLight ? '#F2EFE8' : '#060810',
                 borderColor: palette.border,
               }}
             >
@@ -281,14 +419,14 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
                   autoPlay
                   loop
                   playsInline
-                  className="w-full max-h-[50vh] lg:max-h-[68vh] bg-black block"
+                  className="w-full max-h-[32dvh] sm:max-h-[42dvh] lg:max-h-[68vh] bg-black block"
                 />
               ) : (
                 <canvas
                   ref={procCanvasRef}
                   width={960}
                   height={540}
-                  className="w-full aspect-video bg-black block"
+                  className="w-full max-h-[32dvh] sm:max-h-[42dvh] lg:max-h-[68vh] aspect-video bg-black block object-contain"
                 />
               )}
             </motion.div>
@@ -307,7 +445,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
                 className={`${shadowClass} ${frameSpec.outerClass}`}
                 style={
                   palette.isLight && artwork.frameStyle === 'backlit-floating'
-                    ? { background: '#E5E2DC', padding: '4px' }
+                    ? { background: '#D8D4CA', padding: '4px' }
                     : frameSpec.outerStyle
                 }
               >
@@ -317,7 +455,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
                     alt={`${artwork.title} by ${artwork.artist}`}
                     referrerPolicy="no-referrer"
                     draggable={false}
-                    className="max-h-[42vh] lg:max-h-[74vh] max-w-[82vw] lg:max-w-[54vw] w-auto h-auto object-contain block"
+                    className="max-h-[30dvh] sm:max-h-[36dvh] lg:max-h-[74vh] max-w-[84vw] lg:max-w-[54vw] w-auto h-auto object-contain block"
                   />
                 </div>
               </div>
@@ -326,7 +464,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
 
           {/* Bottom Stage Controls */}
           <div
-            className="absolute bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 border shadow-2xl"
+            className="absolute bottom-2.5 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 sm:py-1.5 border shadow-2xl"
             style={{
               backgroundColor: palette.surfaceDeep,
               borderColor: palette.border,
@@ -428,6 +566,16 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
               </button>
             )}
 
+            {isBook && (
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] uppercase tracking-[0.12em]"
+                style={{ color: palette.secondaryAccent }}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Interactive Codex</span>
+              </span>
+            )}
+
             <div className="h-4 w-px" style={{ backgroundColor: palette.border }} />
 
             <button
@@ -445,7 +593,9 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
 
         {/* Right Panel: Museum Wall Placard */}
         <aside
-          className="w-full lg:w-[420px] xl:w-[460px] h-[45vh] lg:h-full border-t lg:border-t-0 lg:border-l overflow-y-auto museum-scroll p-6 sm:p-10 lg:pt-20 flex flex-col justify-between"
+          className={`w-full lg:w-[420px] xl:w-[460px] ${
+            isBook ? 'h-[38dvh]' : 'h-[54dvh]'
+          } lg:h-full border-t lg:border-t-0 lg:border-l overflow-y-auto museum-scroll p-4 sm:p-8 lg:pt-20 flex flex-col justify-between`}
           style={{
             backgroundColor: palette.surfaceDeep,
             borderColor: palette.border,
@@ -453,7 +603,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
         >
           <div>
             <div
-              className="relative p-6 sm:p-7 border"
+              className="relative p-5 sm:p-7 border"
               style={{
                 backgroundColor: palette.surface,
                 borderColor: palette.border,
@@ -475,7 +625,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
               </div>
 
               <h2
-                className="mt-4 font-serif text-3xl sm:text-[2.1rem] leading-[1.15] font-normal"
+                className="mt-3 sm:mt-4 font-serif text-2xl sm:text-[2.1rem] leading-[1.15] font-normal"
                 style={{ color: palette.text }}
               >
                 {artwork.title}
@@ -552,7 +702,9 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
                       Presentation
                     </dt>
                     <dd style={{ color: palette.text, opacity: 0.85 }}>
-                      {is3D
+                      {isBook
+                        ? `Lectern Codex (${artwork.bookChapters?.length ?? 1} chapters)`
+                        : is3D
                         ? artwork.hasVitrine
                           ? 'Glass Vitrine Pedestal'
                           : 'Open Museum Pedestal'
@@ -580,7 +732,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
               </p>
             </div>
 
-            {canEdit && (
+            {(canEdit || (isBook && canEditRoom)) && (
               <div
                 className="mt-7 pt-5 border-t"
                 style={{ borderColor: palette.borderSubtle }}
@@ -610,7 +762,9 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
             style={{ borderColor: palette.borderSubtle, color: palette.mutedText }}
           >
             <span>
-              {is3D
+              {isBook
+                ? 'Click Volume to Open · Flip Pages'
+                : is3D
                 ? 'Drag to Orbit 360° · Scroll to Zoom'
                 : isVideo
                 ? 'Time-Based Exhibition Work'

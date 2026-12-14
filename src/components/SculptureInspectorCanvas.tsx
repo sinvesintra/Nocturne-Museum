@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Artwork, RoomAesthetic } from '../types/museum';
 import { createProceduralSculptureGroup } from '../three/sculpture3D';
@@ -37,28 +36,52 @@ export const SculptureInspectorCanvas: React.FC<SculptureInspectorCanvasProps> =
     }
 
     renderer.setSize(w, h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const isMobile = window.innerWidth < 768;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.5 : 1.75));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
+
+    const isLight = isLightAesthetic(aesthetic);
+    renderer.toneMappingExposure = isLight ? 0.96 : 1.12;
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 50);
     camera.position.set(1.5, 1.15, 1.85);
 
+    // Lightweight procedural studio reflections without RoomEnvironment scene overhead
+    const envScene = new THREE.Scene();
+    const envGeo = new THREE.BoxGeometry(8, 8, 8);
+    const envMat = new THREE.MeshBasicMaterial({
+      color: isLight ? 0xd9d5cc : 0x111a33,
+      side: THREE.BackSide,
+    });
+    envScene.add(new THREE.Mesh(envGeo, envMat));
+    const envPanelGeo = new THREE.PlaneGeometry(5, 5);
+    const envPanelMat = new THREE.MeshBasicMaterial({
+      color: isLight ? 0xf5f2eb : 0x6c88cc,
+    });
+    const envTop = new THREE.Mesh(envPanelGeo, envPanelMat);
+    envTop.position.y = 3.9;
+    envTop.rotation.x = Math.PI / 2;
+    envScene.add(envTop);
+
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const envTex = pmrem.fromScene(envScene, 0.04).texture;
     scene.environment = envTex;
+    envGeo.dispose();
+    envMat.dispose();
+    envPanelGeo.dispose();
+    envPanelMat.dispose();
     pmrem.dispose();
 
-    const isLight = isLightAesthetic(aesthetic);
     const accentColor = artwork.accentColor || aesthetic.accentColor;
     const secondaryColor = aesthetic.secondaryAccentColor;
 
     const keyLight = new THREE.SpotLight(
-      isLight ? 0xfffaf0 : 0xf2f7ff,
-      isLight ? 16 : 22,
+      isLight ? 0xfff8ed : 0xf2f7ff,
+      isLight ? 7.5 : 18,
       12,
       Math.PI / 4,
       0.55
@@ -67,17 +90,17 @@ export const SculptureInspectorCanvas: React.FC<SculptureInspectorCanvasProps> =
     scene.add(keyLight);
 
     const rimLight = new THREE.PointLight(
-      isLight ? 0xffffff : hexToNumber(accentColor),
-      isLight ? 4 : 12,
+      isLight ? 0xf5f2eb : hexToNumber(accentColor),
+      isLight ? 2.4 : 10,
       8
     );
     rimLight.position.set(-2.2, 1.5, -1.8);
     scene.add(rimLight);
 
     const hemi = new THREE.HemisphereLight(
-      isLight ? 0xffffff : 0xcbe0ff,
-      isLight ? 0xe6e4de : 0x050712,
-      isLight ? 1.35 : 0.7
+      isLight ? 0xfaf8f2 : 0xcbe0ff,
+      isLight ? 0xb5b0a5 : 0x050712,
+      isLight ? 0.72 : 0.7
     );
     scene.add(hemi);
 
@@ -89,15 +112,15 @@ export const SculptureInspectorCanvas: React.FC<SculptureInspectorCanvasProps> =
 
     // Minimal museum plinth disc under the 3D artwork
     const disc = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.66, 0.72, 0.1, 48)),
+      track(new THREE.CylinderGeometry(0.66, 0.72, 0.1, 36)),
       track(
         new THREE.MeshStandardMaterial({
           color: isLight
-            ? 0xffffff
+            ? 0xeeece6
             : hexToNumber(mixHex('#020308', aesthetic.floorColor, 0.65)),
           roughness: isLight ? 0.92 : 0.75,
           metalness: isLight ? 0.0 : 0.12,
-          envMapIntensity: isLight ? 0.12 : 0.3,
+          envMapIntensity: isLight ? 0.06 : 0.28,
         })
       )
     );
@@ -105,12 +128,12 @@ export const SculptureInspectorCanvas: React.FC<SculptureInspectorCanvasProps> =
     scene.add(disc);
 
     const trimRing = new THREE.Mesh(
-      track(new THREE.TorusGeometry(0.68, 0.008, 12, 64)),
+      track(new THREE.TorusGeometry(0.68, 0.008, 10, 48)),
       track(
         new THREE.MeshBasicMaterial({
-          color: isLight ? 0xd4d2cc : hexToNumber(secondaryColor),
+          color: isLight ? 0xc2beb3 : hexToNumber(secondaryColor),
           transparent: true,
-          opacity: isLight ? 0.8 : 0.55,
+          opacity: isLight ? 0.85 : 0.55,
         })
       )
     );
@@ -190,6 +213,10 @@ export const SculptureInspectorCanvas: React.FC<SculptureInspectorCanvasProps> =
     controls.minDistance = 0.9;
     controls.maxDistance = 4.2;
     controls.maxPolarAngle = Math.PI * 0.54;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
 
     const onResize = () => {
       if (!container) return;
@@ -232,7 +259,7 @@ export const SculptureInspectorCanvas: React.FC<SculptureInspectorCanvasProps> =
   return (
     <div
       ref={containerRef}
-      className="w-full h-full min-h-[300px] cursor-grab active:cursor-grabbing"
+      className="w-full h-full min-h-[300px] touch-none select-none cursor-grab active:cursor-grabbing"
       aria-label={`Interactive 360° 3D inspection of ${artwork.title}`}
     />
   );

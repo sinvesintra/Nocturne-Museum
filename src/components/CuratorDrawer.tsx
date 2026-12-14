@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   Sparkles,
   Lock,
+  BookOpen,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
@@ -24,27 +25,39 @@ import {
   ArtifactKind,
   ArtistRoom,
   Artwork,
+  BookChapter,
+  CeilingPatternStyle,
   CeilingRigStyle,
   ExhibitionConfig,
   FloorFinishStyle,
   FrameStyle,
   MatStyle,
   MuseumExportBundle,
+  PartitionLayoutStyle,
   ProceduralSculpturePreset,
   ProceduralVideoPreset,
   RoomAesthetic,
   SeatingStyle,
+  SurfaceImageFit,
   WallPatternStyle,
   WingId,
 } from '../types/museum';
-import { GALLERY_WINGS, ROOM_AESTHETIC_PRESETS } from '../data/defaultExhibition';
+import {
+  GALLERY_WINGS,
+  PARTITION_WINGS,
+  ROOM_AESTHETIC_PRESETS,
+} from '../data/defaultExhibition';
 import {
   canUserEditRoom,
   isExclusiveSanctumRoom,
   isFounderUser,
   isUltramarineTitleBlocked,
 } from '../firebase/museumService';
-import { readBinaryMediaAsDataUrl, readImageFileAsDataUrl } from '../utils/storage';
+import {
+  readBinaryMediaAsDataUrl,
+  readImageFileAsDataUrl,
+  readSurfaceImageFileAsDataUrl,
+} from '../utils/storage';
 import { deriveRoomThemePalette } from '../utils/theme';
 import { getFrameContainerStyle, getMatPaddingClass } from './GalleryFrame';
 
@@ -86,6 +99,7 @@ const ARTIFACT_KINDS: {
   { id: 'video', label: 'Time-Based Film', icon: Film },
   { id: 'sculpture-3d', label: '3D Sculpture', icon: Box },
   { id: 'installation', label: 'Spatial Relic', icon: Sparkles },
+  { id: 'book', label: 'Interactive Book', icon: BookOpen },
 ];
 
 const VIDEO_PRESETS: { id: ProceduralVideoPreset; label: string }[] = [
@@ -99,6 +113,9 @@ const SCULPTURE_PRESETS: { id: ProceduralSculpturePreset; label: string }[] = [
   { id: 'monolith-prism', label: 'Refracted Glass Monoliths' },
   { id: 'kinetic-orrery', label: 'Machined Brass Orrery' },
   { id: 'neural-coral', label: 'Botanical Coral Knot' },
+  { id: 'classical-bust', label: 'Classical Marble Bust' },
+  { id: 'armillary-sphere', label: 'Celestial Armillary Sphere' },
+  { id: 'candelabra-relic', label: 'Tri-Branch Candelabra' },
 ];
 
 const FRAME_OPTIONS: { id: FrameStyle; label: string }[] = [
@@ -143,15 +160,39 @@ const FLOOR_FINISHES: { id: FloorFinishStyle; label: string }[] = [
 ];
 
 const SEATING_STYLES: { id: SeatingStyle; label: string }[] = [
-  { id: 'octagonal-benches', label: 'Octagonal Benches' },
-  { id: 'linear-benches', label: 'Linear Promenade' },
-  { id: 'minimal-none', label: 'Open Floor' },
+  { id: 'royal-thrones', label: 'Royal Velvet & Gilt Thrones' },
+  { id: 'imperial-settees', label: 'Imperial Palace Settees' },
+  { id: 'baroque-fauteuils', label: 'Baroque Salon Fauteuils & Table' },
+  { id: 'tufted-ottomans', label: 'Tufted Velvet Banquettes' },
+  { id: 'marble-divans', label: 'Renaissance Carved Marble Divans' },
+  { id: 'octagonal-benches', label: 'Octagonal Museum Benches' },
+  { id: 'linear-benches', label: 'Linear Promenade Benches' },
+  { id: 'minimal-none', label: 'Open Floor (No Seating)' },
+];
+
+const CEILING_PATTERNS: { id: CeilingPatternStyle; label: string }[] = [
+  { id: 'plain-plaster', label: 'Plain Gallery Plaster' },
+  { id: 'coffered-caissons', label: 'Coffered Caissons' },
+  { id: 'gothic-rib-vault', label: 'Gothic Rib Vault' },
+  { id: 'starlight-fresco', label: 'Nocturne Starlight Fresco' },
+  { id: 'timber-beams', label: 'Timber Ceiling Rafters' },
+  { id: 'baroque-stucco', label: 'Baroque Gilded Stucco' },
 ];
 
 const CEILING_RIGS: { id: CeilingRigStyle; label: string }[] = [
+  { id: 'crystal-chandelier', label: 'Crystal Chandelier' },
+  { id: 'wrought-iron-chandelier', label: 'Wrought-Iron Candle Wheel' },
+  { id: 'brass-candelabra', label: 'Brass Globe Candelabra' },
   { id: 'oculus-ring', label: 'Oculus Rings' },
-  { id: 'track-beams', label: 'Track Light Beams' },
   { id: 'suspended-halos', label: 'Suspended Halos' },
+  { id: 'track-beams', label: 'Track Light Beams' },
+];
+
+const PARTITION_LAYOUTS: { id: PartitionLayoutStyle; label: string }[] = [
+  { id: 'none', label: 'None — Open Gallery Floor' },
+  { id: 'twin-monoliths', label: 'Twin Freestanding Baffles (2 Walls)' },
+  { id: 'staggered-baffles', label: 'Three Staggered Baffles (3 Walls)' },
+  { id: 'central-cross', label: 'Four-Bay Crossing Pavilion (4 Walls)' },
 ];
 
 export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
@@ -210,6 +251,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const [frameStyle, setFrameStyle] = useState<FrameStyle>('backlit-floating');
   const [matStyle, setMatStyle] = useState<MatStyle>('none');
   const [spotlightIntensity, setSpotlightIntensity] = useState(1.15);
+  const [displayScale, setDisplayScale] = useState(1);
   const [imageUrl, setImageUrl] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [videoPreset, setVideoPreset] = useState<ProceduralVideoPreset>('cobalt-pulse');
@@ -221,6 +263,16 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const [aspectRatio, setAspectRatio] = useState<'portrait' | 'landscape' | 'square'>(
     'portrait'
   );
+  const [bookCoverColor, setBookCoverColor] = useState('#1C2E5A');
+  const [bookSubtitle, setBookSubtitle] = useState('');
+  const [bookChapters, setBookChapters] = useState<BookChapter[]>([
+    {
+      id: 'ch-init-1',
+      title: 'Chapter I — Opening Folio',
+      epigraph: '',
+      body: '',
+    },
+  ]);
 
   // Room Decor & Create New Room state
   const [creatingRoom, setCreatingRoom] = useState(false);
@@ -228,6 +280,9 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const [exConfig, setExConfig] = useState<ExhibitionConfig>(exhibition);
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [uploadingSurface, setUploadingSurface] = useState<
+    'wall' | 'ceiling' | 'floor' | null
+  >(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -269,6 +324,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
       setFrameStyle(editingArtwork.frameStyle);
       setMatStyle(editingArtwork.matStyle);
       setSpotlightIntensity(editingArtwork.spotlightIntensity);
+      setDisplayScale(editingArtwork.displayScale ?? 1);
       setImageUrl(editingArtwork.imageUrl);
       setVideoUrl(editingArtwork.videoUrl ?? '');
       setVideoPreset(editingArtwork.videoPreset ?? 'cobalt-pulse');
@@ -277,6 +333,20 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
       setHasVitrine(Boolean(editingArtwork.hasVitrine));
       setArtifactAccentColor(editingArtwork.accentColor ?? '');
       setAspectRatio(editingArtwork.aspectRatio ?? 'portrait');
+      setBookCoverColor(editingArtwork.bookCoverColor || '#1C2E5A');
+      setBookSubtitle(editingArtwork.bookSubtitle ?? '');
+      setBookChapters(
+        editingArtwork.bookChapters && editingArtwork.bookChapters.length > 0
+          ? editingArtwork.bookChapters
+          : [
+              {
+                id: 'ch-init-1',
+                title: 'Chapter I',
+                epigraph: '',
+                body: editingArtwork.artistNote || '',
+              },
+            ]
+      );
       setFormError(null);
       setConfirmDeleteId(null);
     } else {
@@ -305,6 +375,8 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
     setDimensions(
       kind === 'video'
         ? '16:9 Gallery Monitor'
+        : kind === 'book'
+        ? 'Bound Octavo · 24 × 17 cm'
         : kind === 'sculpture-3d' || kind === 'installation'
         ? '110 × 60 × 60 cm'
         : '45 × 60 cm'
@@ -316,11 +388,22 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
     setFrameStyle('backlit-floating');
     setMatStyle('none');
     setSpotlightIntensity(1.15);
+    setDisplayScale(1);
     setImageUrl('');
     setVideoUrl('');
     setModelUrl('');
     setArtifactAccentColor('');
     setAspectRatio('portrait');
+    setBookCoverColor(activeRoom.aesthetic.accentColor || '#1C2E5A');
+    setBookSubtitle('');
+    setBookChapters([
+      {
+        id: `ch-${Date.now()}`,
+        title: 'Chapter I — Opening Folio',
+        epigraph: '',
+        body: '',
+      },
+    ]);
     setFormError(null);
     setConfirmDeleteId(null);
   };
@@ -411,14 +494,30 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
         ? 'SCU'
         : kind === 'installation'
         ? 'INS'
+        : kind === 'book'
+        ? 'LIB'
         : 'ACC';
+
+    const cleanedChapters =
+      kind === 'book'
+        ? bookChapters
+            .map((ch, idx) => ({
+              id: ch.id || `ch-${Date.now()}-${idx}`,
+              title: ch.title.trim() || `Chapter ${idx + 1}`,
+              epigraph: ch.epigraph?.trim() || undefined,
+              body: ch.body.trim(),
+            }))
+            .slice(0, 30)
+        : undefined;
 
     const artworkPayload: Artwork = {
       id: editingArtwork ? editingArtwork.id : `art-${Date.now()}`,
       roomId,
       kind,
       placement:
-        kind === 'sculpture-3d' || kind === 'installation' ? 'pedestal' : 'wall',
+        kind === 'sculpture-3d' || kind === 'installation' || kind === 'book'
+          ? 'pedestal'
+          : 'wall',
       accessionNumber: editingArtwork
         ? editingArtwork.accessionNumber
         : `${prefix}. ${year.trim() || '2026'}.${nextNumber}`,
@@ -429,6 +528,8 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
         dimensions.trim() ||
         (kind === 'video'
           ? '16:9 Architectural Display'
+          : kind === 'book'
+          ? 'Bound Octavo · 24 × 17 cm'
           : kind === 'sculpture-3d'
           ? '110 × 60 × 60 cm'
           : 'Variable'),
@@ -436,13 +537,18 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
         medium.trim() ||
         (kind === 'video'
           ? 'Looping video installation'
+          : kind === 'book'
+          ? 'Bound interactive lectern codex'
           : kind === 'sculpture-3d'
           ? '3D sculptural object on gallery pedestal'
           : kind === 'installation'
           ? 'Spatial light relic'
           : 'Mixed-media digital collage'),
       artistNote:
-        artistNote.trim() || 'Installed in the Fondation Nocturne permanent spatial archive.',
+        artistNote.trim() ||
+        (kind === 'book'
+          ? 'Interactive archival volume mounted on reading lectern. Click to open chapters.'
+          : 'Installed in the Fondation Nocturne permanent spatial archive.'),
       imageUrl: fallbackThumb,
       videoUrl: kind === 'video' && videoUrl ? videoUrl : undefined,
       videoPreset: kind === 'video' && !videoUrl ? videoPreset : undefined,
@@ -457,10 +563,14 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
       hasVitrine:
         kind === 'sculpture-3d' || kind === 'installation' ? hasVitrine : undefined,
       accentColor: artifactAccentColor || undefined,
+      bookCoverColor: kind === 'book' ? bookCoverColor || undefined : undefined,
+      bookSubtitle: kind === 'book' && bookSubtitle.trim() ? bookSubtitle.trim() : undefined,
+      bookChapters: cleanedChapters,
       wing,
       frameStyle,
       matStyle,
       spotlightIntensity,
+      displayScale: kind === 'collage' || kind === 'video' ? displayScale : undefined,
       aspectRatio: kind === 'video' ? 'landscape' : aspectRatio,
       createdAt: editingArtwork ? editingArtwork.createdAt : Date.now(),
     };
@@ -470,6 +580,8 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
     showNotice(
       editingArtwork
         ? 'Artifact & plaque updated.'
+        : kind === 'book'
+        ? 'Interactive book placed on gallery lectern.'
         : 'Artifact installed in 360° artist room.'
     );
     if (!editingArtwork) {
@@ -523,6 +635,48 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
     }));
   };
 
+  const handleSurfaceImageSelected = async (
+    surface: 'wall' | 'ceiling' | 'floor',
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFormError('Please select a valid image file (PNG, JPG, or WebP).');
+      return;
+    }
+    setFormError(null);
+    setUploadingSurface(surface);
+    try {
+      const dataUrl = await readSurfaceImageFileAsDataUrl(file);
+      if (surface === 'wall') {
+        updateDraftAesthetic({
+          presetId: 'custom',
+          wallImageUrl: dataUrl,
+          wallImageFit: roomDraft.aesthetic.wallImageFit ?? 'cover',
+        });
+      } else if (surface === 'ceiling') {
+        updateDraftAesthetic({
+          presetId: 'custom',
+          ceilingImageUrl: dataUrl,
+          ceilingImageFit: roomDraft.aesthetic.ceilingImageFit ?? 'cover',
+        });
+      } else {
+        updateDraftAesthetic({
+          presetId: 'custom',
+          floorImageUrl: dataUrl,
+          floorImageFit: roomDraft.aesthetic.floorImageFit ?? 'cover',
+        });
+      }
+      showNotice('Image ready — click Apply Architecture below to update the room.');
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to process selected image.'
+      );
+    } finally {
+      setUploadingSurface(null);
+    }
+  };
+
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -542,18 +696,27 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
     }
   };
 
-  const moveIndex = (index: number, delta: number) => {
-    const targetIndex = index + delta;
-    if (targetIndex < 0 || targetIndex >= artworks.length) return;
+  const roomArtworks = artworks.filter((a) => a.roomId === activeRoom.id);
+
+  const moveRoomIndex = (roomIndex: number, delta: number) => {
+    const targetRoomIndex = roomIndex + delta;
+    if (targetRoomIndex < 0 || targetRoomIndex >= roomArtworks.length) return;
+    const roomSlotIndices: number[] = [];
+    artworks.forEach((art, globalIdx) => {
+      if (art.roomId === activeRoom.id) roomSlotIndices.push(globalIdx);
+    });
+    const slotA = roomSlotIndices[roomIndex];
+    const slotB = roomSlotIndices[targetRoomIndex];
+    if (slotA === undefined || slotB === undefined) return;
     const copy = [...artworks];
-    const [item] = copy.splice(index, 1);
-    copy.splice(targetIndex, 0, item);
+    const temp = copy[slotA];
+    copy[slotA] = copy[slotB];
+    copy[slotB] = temp;
     onReorderArtworks(copy);
   };
 
   const previewFrame = getFrameContainerStyle(frameStyle);
   const previewMat = getMatPaddingClass(matStyle);
-  const roomArtworks = artworks.filter((a) => a.roomId === activeRoom.id);
 
   const inputStyle: React.CSSProperties = {
     backgroundColor: palette.surface,
@@ -584,7 +747,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label="Curatorial Registrar"
-            className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-[560px] border-l shadow-2xl flex flex-col"
+            className="fixed top-0 right-0 bottom-0 h-[100dvh] z-50 w-full max-w-[560px] border-l shadow-2xl flex flex-col"
             style={{
               backgroundColor: palette.surfaceDeep,
               borderColor: palette.border,
@@ -592,7 +755,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
             }}
           >
             <div
-              className="px-6 py-5 border-b flex items-center justify-between gap-4"
+              className="px-4 sm:px-6 py-4 sm:py-5 border-b flex items-center justify-between gap-4 shrink-0"
               style={{ borderColor: palette.borderSubtle }}
             >
               <div>
@@ -625,7 +788,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
             </div>
 
             <div
-              className="px-6 pt-3 border-b flex items-center gap-6 overflow-x-auto no-scrollbar"
+              className="px-4 sm:px-6 pt-3 border-b flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar shrink-0"
               style={{ borderColor: palette.borderSubtle }}
             >
               {(
@@ -678,7 +841,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto museum-scroll p-6">
+            <div className="flex-1 overflow-y-auto museum-scroll p-4 sm:p-6">
               {activeTab === 'compose' && editableRooms.length === 0 && (
                 <div
                   className="p-6 border space-y-4"
@@ -743,7 +906,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                     >
                       Artifact Medium Type
                     </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {ARTIFACT_KINDS.map((item) => {
                         const Icon = item.icon;
                         const selected = kind === item.id;
@@ -780,7 +943,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                     <select
                       value={roomId}
                       onChange={(e) => setRoomId(e.target.value)}
-                      className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                      className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                       style={inputStyle}
                     >
                       {editableRooms.map((r) => (
@@ -1078,6 +1241,172 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                     </div>
                   )}
 
+                  {kind === 'book' && (
+                    <div
+                      className="space-y-4 p-4 border"
+                      style={{
+                        backgroundColor: palette.surface,
+                        borderColor: palette.border,
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p
+                            className="text-[11px] uppercase tracking-[0.16em]"
+                            style={{ color: palette.secondaryAccent }}
+                          >
+                            Interactive Lectern Codex
+                          </p>
+                          <p className="text-[11px]" style={{ color: palette.mutedText }}>
+                            Visitors click this open volume to flip pages. You can add or edit chapters here or while reading.
+                          </p>
+                        </div>
+                        <label
+                          className="flex items-center gap-2 text-xs shrink-0"
+                          style={{ color: palette.mutedText }}
+                        >
+                          <span>Binding</span>
+                          <input
+                            type="color"
+                            value={bookCoverColor}
+                            onChange={(e) => setBookCoverColor(e.target.value)}
+                            className="w-7 h-7 bg-transparent border cursor-pointer"
+                            style={{ borderColor: palette.border }}
+                          />
+                        </label>
+                      </div>
+
+                      <div>
+                        <label
+                          className="block text-[11px] uppercase tracking-[0.14em] mb-1"
+                          style={{ color: palette.mutedText }}
+                        >
+                          Book Subtitle / Edition Note
+                        </label>
+                        <input
+                          type="text"
+                          value={bookSubtitle}
+                          onChange={(e) => setBookSubtitle(e.target.value)}
+                          placeholder="e.g. Collected Notes & Marginalia"
+                          className="w-full px-3 py-2 border text-base sm:text-xs focus:outline-none"
+                          style={inputStyle}
+                        />
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span
+                            className="text-[11px] uppercase tracking-[0.14em]"
+                            style={{ color: palette.mutedText }}
+                          >
+                            Chapters &amp; Folios ({bookChapters.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBookChapters((prev) => [
+                                ...prev,
+                                {
+                                  id: `ch-${Date.now()}-${prev.length + 1}`,
+                                  title: `Chapter ${prev.length + 1}`,
+                                  epigraph: '',
+                                  body: '',
+                                },
+                              ])
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 border text-[11px] uppercase tracking-[0.12em]"
+                            style={{
+                              borderColor: palette.accent,
+                              color: palette.secondaryAccent,
+                              backgroundColor: palette.hoverBg,
+                            }}
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Chapter</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-3 max-h-[320px] overflow-y-auto museum-scroll pr-1">
+                          {bookChapters.map((ch, idx) => (
+                            <div
+                              key={ch.id}
+                              className="p-3 border space-y-2"
+                              style={{
+                                backgroundColor: palette.bg,
+                                borderColor: palette.borderSubtle,
+                              }}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="text-[10px] font-mono uppercase tracking-[0.16em]"
+                                  style={{ color: palette.secondaryAccent }}
+                                >
+                                  Chapter {idx + 1}
+                                </span>
+                                {bookChapters.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setBookChapters((prev) =>
+                                        prev.filter((_, i) => i !== idx)
+                                      )
+                                    }
+                                    className="text-[10px] uppercase tracking-wider hover:text-red-400"
+                                    style={{ color: palette.mutedText }}
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                type="text"
+                                value={ch.title}
+                                onChange={(e) =>
+                                  setBookChapters((prev) =>
+                                    prev.map((c, i) =>
+                                      i === idx ? { ...c, title: e.target.value } : c
+                                    )
+                                  )
+                                }
+                                placeholder="Chapter heading"
+                                className="w-full px-2.5 py-1.5 border text-base sm:text-xs focus:outline-none"
+                                style={inputStyle}
+                              />
+                              <input
+                                type="text"
+                                value={ch.epigraph ?? ''}
+                                onChange={(e) =>
+                                  setBookChapters((prev) =>
+                                    prev.map((c, i) =>
+                                      i === idx ? { ...c, epigraph: e.target.value } : c
+                                    )
+                                  )
+                                }
+                                placeholder="Optional epigraph or quote"
+                                className="w-full px-2.5 py-1.5 border text-base sm:text-xs italic focus:outline-none"
+                                style={inputStyle}
+                              />
+                              <textarea
+                                rows={3}
+                                value={ch.body}
+                                onChange={(e) =>
+                                  setBookChapters((prev) =>
+                                    prev.map((c, i) =>
+                                      i === idx ? { ...c, body: e.target.value } : c
+                                    )
+                                  )
+                                }
+                                placeholder="Write chapter text (separate paragraphs with a blank line)..."
+                                className="w-full px-2.5 py-1.5 border text-base sm:text-xs focus:outline-none resize-y"
+                                style={inputStyle}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Framing & Spotlight for Wall Pieces / Spotlight for Pedestal */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {kind === 'collage' && (
@@ -1122,7 +1451,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                           >
                             Museum Mat Board
                           </label>
-                          <div className="grid grid-cols-3 sm:grid-cols-1 gap-1.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-1.5">
                             {MAT_OPTIONS.map((opt) => (
                               <button
                                 key={opt.id}
@@ -1171,6 +1500,55 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                           style={{ accentColor: palette.accent }}
                         />
                       </div>
+
+                      {(kind === 'collage' || kind === 'video') && (
+                        <div>
+                          <div
+                            className="flex items-center justify-between text-[11px] uppercase tracking-[0.16em] mb-1.5"
+                            style={{ color: palette.mutedText }}
+                          >
+                            <span>Wall Display Size</span>
+                            <span
+                              className="font-mono tabular-nums"
+                              style={{ color: palette.secondaryAccent }}
+                            >
+                              {Math.round(displayScale * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0.5"
+                            max="1.8"
+                            step="0.05"
+                            value={displayScale}
+                            onChange={(e) => setDisplayScale(parseFloat(e.target.value))}
+                            className="w-full"
+                            style={{ accentColor: palette.accent }}
+                          />
+                          <div className="mt-1.5 grid grid-cols-4 gap-1">
+                            {[0.7, 1, 1.35, 1.65].map((presetVal) => {
+                              const isSel = Math.abs(displayScale - presetVal) < 0.03;
+                              return (
+                                <button
+                                  key={presetVal}
+                                  type="button"
+                                  onClick={() => setDisplayScale(presetVal)}
+                                  className="py-1 border text-[10px] font-mono tabular-nums transition-colors"
+                                  style={{
+                                    backgroundColor: isSel
+                                      ? palette.hoverBg
+                                      : palette.surface,
+                                    borderColor: isSel ? palette.accent : palette.border,
+                                    color: isSel ? palette.text : palette.mutedText,
+                                  }}
+                                >
+                                  {Math.round(presetVal * 100)}%
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1189,7 +1567,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
                         placeholder="e.g. Kinetic Meridian Totem"
-                        className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                        className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1207,7 +1585,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         value={artist}
                         onChange={(e) => setArtist(e.target.value)}
                         placeholder="Artist or studio name"
-                        className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                        className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1223,7 +1601,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         <select
                           value={wing}
                           onChange={(e) => setWing(e.target.value as WingId)}
-                          className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                          className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                           style={inputStyle}
                         >
                           {GALLERY_WINGS.map((w) => (
@@ -1231,6 +1609,17 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                               {w.wall} Wall · {w.name}
                             </option>
                           ))}
+                          {PARTITION_WINGS.map((pw) => {
+                            const targetRm = rooms.find((r) => r.id === roomId);
+                            const partitionsEnabled =
+                              (targetRm?.aesthetic.partitionLayout ?? 'none') !== 'none';
+                            return (
+                              <option key={pw.id} value={pw.id}>
+                                {pw.name} ({pw.wall})
+                                {partitionsEnabled ? '' : ' — enable in Architecture'}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
                     )}
@@ -1246,7 +1635,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         type="text"
                         value={year}
                         onChange={(e) => setYear(e.target.value)}
-                        className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                        className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1262,7 +1651,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         type="text"
                         value={dimensions}
                         onChange={(e) => setDimensions(e.target.value)}
-                        className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                        className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1279,7 +1668,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         value={medium}
                         onChange={(e) => setMedium(e.target.value)}
                         placeholder="Materials, codecs, or sculptural components"
-                        className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                        className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1296,7 +1685,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         value={artistNote}
                         onChange={(e) => setArtistNote(e.target.value)}
                         placeholder="Provenance, fabrication process, or curatorial context..."
-                        className="w-full px-3.5 py-2.5 border text-sm focus:outline-none resize-none"
+                        className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none resize-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1357,106 +1746,136 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
 
               {activeTab === 'arrange' && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-xs leading-relaxed" style={{ color: palette.mutedText }}>
-                      Catalogued Works ·{' '}
-                      <strong style={{ color: palette.text }}>{activeRoom.roomTitle}</strong> (
-                      {roomArtworks.length})
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetComposeForm();
-                        setActiveTab('compose');
-                      }}
-                      className="inline-flex items-center gap-1 text-xs uppercase tracking-[0.12em]"
-                      style={{ color: palette.secondaryAccent }}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>New Accession</span>
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs leading-relaxed" style={{ color: palette.mutedText }}>
+                        Gallery Sequence ·{' '}
+                        <strong style={{ color: palette.text }}>{activeRoom.roomTitle}</strong> (
+                        {roomArtworks.length})
+                      </p>
+                      {rooms.length > 1 && (
+                        <select
+                          aria-label="Switch gallery sequence"
+                          value={activeRoom.id}
+                          onChange={(e) => onSelectRoom(e.target.value)}
+                          className="mt-2 w-full px-3 py-1.5 border text-base sm:text-xs focus:outline-none"
+                          style={inputStyle}
+                        >
+                          {rooms.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.roomTitle} — {r.artistName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    {canEditActiveRoom && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetComposeForm();
+                          setActiveTab('compose');
+                        }}
+                        className="inline-flex items-center gap-1 text-xs uppercase tracking-[0.12em] shrink-0"
+                        style={{ color: palette.secondaryAccent }}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>New Accession</span>
+                      </button>
+                    )}
                   </div>
 
-                  <div className="space-y-3">
-                    {artworks.map((art, idx) => {
-                      const roomObj = rooms.find((r) => r.id === art.roomId);
-                      const isInActiveRoom = art.roomId === activeRoom.id;
-                      const canEditThisArt = Boolean(
-                        roomObj && canUserEditRoom(roomObj, currentUser)
-                      );
-                      return (
-                        <div
-                          key={art.id}
-                          className="p-3.5 border flex items-center gap-3.5"
-                          style={{
-                            backgroundColor: isInActiveRoom ? palette.surface : palette.bg,
-                            borderColor: isInActiveRoom
-                              ? palette.accent
-                              : palette.borderSubtle,
-                          }}
-                        >
-                          <img
-                            src={art.imageUrl}
-                            alt={art.title}
-                            className="w-12 h-14 object-cover bg-black/10 shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <h3
-                              className="font-serif text-base truncate"
-                              style={{ color: palette.text }}
-                            >
-                              {art.title}
-                            </h3>
-                            <p className="text-[11px] truncate" style={{ color: palette.mutedText }}>
-                              {art.artist} · {art.kind.toUpperCase()} ·{' '}
-                              {roomObj ? roomObj.roomTitle : 'Room'}
-                            </p>
-                          </div>
-                          {canEditThisArt ? (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => moveIndex(idx, -1)}
-                                aria-label={`Move ${art.title} earlier`}
-                                className="p-1.5 disabled:opacity-25 hover:opacity-80"
-                                style={{ color: palette.mutedText }}
+                  {roomArtworks.length === 0 ? (
+                    <div
+                      className="p-6 border text-center space-y-2"
+                      style={{
+                        backgroundColor: palette.surface,
+                        borderColor: palette.borderSubtle,
+                      }}
+                    >
+                      <p className="font-serif text-base" style={{ color: palette.text }}>
+                        No Works in {activeRoom.roomTitle}
+                      </p>
+                      <p className="text-xs" style={{ color: palette.mutedText }}>
+                        {canEditActiveRoom
+                          ? 'Use Accession to install collages, films, 3D sculptures, or books in this gallery.'
+                          : 'This gallery chamber currently has no catalogued installations.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {roomArtworks.map((art, roomIdx) => {
+                        return (
+                          <div
+                            key={art.id}
+                            className="p-3.5 border flex items-center gap-3.5"
+                            style={{
+                              backgroundColor: palette.surface,
+                              borderColor: palette.border,
+                            }}
+                          >
+                            <img
+                              src={art.imageUrl}
+                              alt={art.title}
+                              className="w-12 h-14 object-cover bg-black/10 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <h3
+                                className="font-serif text-base truncate"
+                                style={{ color: palette.text }}
                               >
-                                <ArrowUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === artworks.length - 1}
-                                onClick={() => moveIndex(idx, 1)}
-                                aria-label={`Move ${art.title} later`}
-                                className="p-1.5 disabled:opacity-25 hover:opacity-80"
-                                style={{ color: palette.mutedText }}
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onSetEditingArtwork(art)}
-                                aria-label={`Edit ${art.title}`}
-                                className="p-1.5 hover:opacity-80"
-                                style={{ color: palette.secondaryAccent }}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
+                                {art.title}
+                              </h3>
+                              <p className="text-[11px] truncate" style={{ color: palette.mutedText }}>
+                                {art.artist} · {art.kind.toUpperCase()} · #{roomIdx + 1}
+                              </p>
                             </div>
-                          ) : (
-                            <span
-                              className="p-1.5 opacity-60 shrink-0"
-                              style={{ color: palette.mutedText }}
-                              title="Curated by room owner"
-                            >
-                              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                            {canEditActiveRoom ? (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={roomIdx === 0}
+                                  onClick={() => moveRoomIndex(roomIdx, -1)}
+                                  aria-label={`Move ${art.title} earlier`}
+                                  className="p-1.5 disabled:opacity-25 hover:opacity-80"
+                                  style={{ color: palette.mutedText }}
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={roomIdx === roomArtworks.length - 1}
+                                  onClick={() => moveRoomIndex(roomIdx, 1)}
+                                  aria-label={`Move ${art.title} later`}
+                                  className="p-1.5 disabled:opacity-25 hover:opacity-80"
+                                  style={{ color: palette.mutedText }}
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onSetEditingArtwork(art)}
+                                  aria-label={`Edit ${art.title}`}
+                                  className="p-1.5 hover:opacity-80"
+                                  style={{ color: palette.secondaryAccent }}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span
+                                className="p-1.5 opacity-60 shrink-0"
+                                style={{ color: palette.mutedText }}
+                                title="Curated by room owner"
+                              >
+                                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1554,7 +1973,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                             onSelectRoom(e.target.value);
                           }
                         }}
-                        className="w-full px-3 py-2 border text-sm focus:outline-none"
+                        className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       >
                         {rooms.map((r) => (
@@ -1585,7 +2004,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                           setRoomDraft({ ...roomDraft, roomTitle: e.target.value })
                         }
                         placeholder="e.g. Gallery IV — Obsidian Study"
-                        className="w-full px-3 py-2 border text-sm focus:outline-none"
+                        className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1604,7 +2023,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                           setRoomDraft({ ...roomDraft, artistName: e.target.value })
                         }
                         placeholder="Artist or department"
-                        className="w-full px-3 py-2 border text-sm focus:outline-none"
+                        className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1621,7 +2040,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         onChange={(e) =>
                           setRoomDraft({ ...roomDraft, subtitle: e.target.value })
                         }
-                        className="w-full px-3 py-2 border text-sm focus:outline-none"
+                        className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none"
                         style={inputStyle}
                       />
                     </div>
@@ -1660,20 +2079,49 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                                 : palette.border,
                             }}
                           >
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="w-3 h-3 rounded-full border shrink-0"
-                                style={{
-                                  backgroundColor: preset.aesthetic.wallColor,
-                                  borderColor: palette.border,
-                                }}
-                              />
-                              <span
-                                className="text-xs font-medium"
-                                style={{ color: palette.text }}
-                              >
-                                {preset.name}
-                              </span>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-3 h-3 rounded-full border shrink-0"
+                                  style={{
+                                    backgroundColor: preset.aesthetic.wallColor,
+                                    borderColor: palette.border,
+                                  }}
+                                />
+                                <span
+                                  className="text-xs font-medium truncate"
+                                  style={{ color: palette.text }}
+                                >
+                                  {preset.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-sm border"
+                                  style={{
+                                    backgroundColor: preset.aesthetic.floorColor,
+                                    borderColor: palette.borderSubtle,
+                                  }}
+                                  title="Floor"
+                                />
+                                <span
+                                  className="w-2.5 h-2.5 rounded-sm border"
+                                  style={{
+                                    backgroundColor:
+                                      preset.aesthetic.ceilingColor || preset.aesthetic.wallColor,
+                                    borderColor: palette.borderSubtle,
+                                  }}
+                                  title="Ceiling"
+                                />
+                                <span
+                                  className="w-2.5 h-2.5 rounded-sm border"
+                                  style={{
+                                    backgroundColor: preset.aesthetic.secondaryAccentColor,
+                                    borderColor: palette.borderSubtle,
+                                  }}
+                                  title="Accent"
+                                />
+                              </div>
                             </div>
                             <p
                               className="mt-1 text-[10px] line-clamp-1"
@@ -1688,7 +2136,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                   </div>
 
                   {/* Custom Palette Swatches */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                     <label
                       className="p-2.5 border text-center cursor-pointer"
                       style={{ backgroundColor: palette.surface, borderColor: palette.border }}
@@ -1697,7 +2145,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         className="block text-[10px] uppercase tracking-wider mb-1.5"
                         style={{ color: palette.mutedText }}
                       >
-                        Wall Color
+                        Wall
                       </span>
                       <input
                         type="color"
@@ -1719,7 +2167,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         className="block text-[10px] uppercase tracking-wider mb-1.5"
                         style={{ color: palette.mutedText }}
                       >
-                        Floor Color
+                        Floor
                       </span>
                       <input
                         type="color"
@@ -1741,7 +2189,31 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         className="block text-[10px] uppercase tracking-wider mb-1.5"
                         style={{ color: palette.mutedText }}
                       >
-                        Light Accent
+                        Ceiling
+                      </span>
+                      <input
+                        type="color"
+                        value={
+                          roomDraft.aesthetic.ceilingColor || roomDraft.aesthetic.wallColor
+                        }
+                        onChange={(e) =>
+                          updateDraftAesthetic({
+                            presetId: 'custom',
+                            ceilingColor: e.target.value,
+                          })
+                        }
+                        className="w-full h-7 bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <label
+                      className="p-2.5 border text-center cursor-pointer"
+                      style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+                    >
+                      <span
+                        className="block text-[10px] uppercase tracking-wider mb-1.5"
+                        style={{ color: palette.mutedText }}
+                      >
+                        Light
                       </span>
                       <input
                         type="color"
@@ -1756,14 +2228,14 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                       />
                     </label>
                     <label
-                      className="p-2.5 border text-center cursor-pointer"
+                      className="p-2.5 border text-center cursor-pointer col-span-2 sm:col-span-1"
                       style={{ backgroundColor: palette.surface, borderColor: palette.border }}
                     >
                       <span
                         className="block text-[10px] uppercase tracking-wider mb-1.5"
                         style={{ color: palette.mutedText }}
                       >
-                        Trim Glow
+                        Trim
                       </span>
                       <input
                         type="color"
@@ -1777,6 +2249,204 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         className="w-full h-7 bg-transparent cursor-pointer"
                       />
                     </label>
+                  </div>
+
+                  {/* Custom Uploaded Surface Background Images */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <label
+                        className="block text-[11px] uppercase tracking-[0.16em]"
+                        style={{ color: palette.mutedText }}
+                      >
+                        Surface Background Images
+                      </label>
+                      <span
+                        className="text-[11px]"
+                        style={{ color: palette.mutedText }}
+                      >
+                        Walls · Ceiling · Floor
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {(
+                        [
+                          {
+                            key: 'wall' as const,
+                            label: 'Walls',
+                            imageUrl: roomDraft.aesthetic.wallImageUrl,
+                            fit: (roomDraft.aesthetic.wallImageFit ?? 'cover') as SurfaceImageFit,
+                            onClear: () =>
+                              updateDraftAesthetic({
+                                presetId: 'custom',
+                                wallImageUrl: undefined,
+                              }),
+                            onFitChange: (fit: SurfaceImageFit) =>
+                              updateDraftAesthetic({
+                                presetId: 'custom',
+                                wallImageFit: fit,
+                              }),
+                          },
+                          {
+                            key: 'ceiling' as const,
+                            label: 'Ceiling',
+                            imageUrl: roomDraft.aesthetic.ceilingImageUrl,
+                            fit: (roomDraft.aesthetic.ceilingImageFit ?? 'cover') as SurfaceImageFit,
+                            onClear: () =>
+                              updateDraftAesthetic({
+                                presetId: 'custom',
+                                ceilingImageUrl: undefined,
+                              }),
+                            onFitChange: (fit: SurfaceImageFit) =>
+                              updateDraftAesthetic({
+                                presetId: 'custom',
+                                ceilingImageFit: fit,
+                              }),
+                          },
+                          {
+                            key: 'floor' as const,
+                            label: 'Floor',
+                            imageUrl: roomDraft.aesthetic.floorImageUrl,
+                            fit: (roomDraft.aesthetic.floorImageFit ?? 'cover') as SurfaceImageFit,
+                            onClear: () =>
+                              updateDraftAesthetic({
+                                presetId: 'custom',
+                                floorImageUrl: undefined,
+                              }),
+                            onFitChange: (fit: SurfaceImageFit) =>
+                              updateDraftAesthetic({
+                                presetId: 'custom',
+                                floorImageFit: fit,
+                              }),
+                          },
+                        ]
+                      ).map((surf) => {
+                        const isBusy = uploadingSurface === surf.key;
+                        const canModify = creatingRoom || canEditActiveRoom;
+                        return (
+                          <div
+                            key={surf.key}
+                            className="p-3 border space-y-2.5 flex flex-col justify-between"
+                            style={{
+                              backgroundColor: palette.surface,
+                              borderColor: surf.imageUrl
+                                ? palette.accent
+                                : palette.border,
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className="text-[11px] uppercase tracking-[0.14em] font-medium"
+                                style={{ color: palette.text }}
+                              >
+                                {surf.label}
+                              </span>
+                              {surf.imageUrl && canModify && (
+                                <button
+                                  type="button"
+                                  onClick={surf.onClear}
+                                  className="inline-flex items-center gap-1 text-[11px] hover:text-red-500 transition-colors whitespace-nowrap shrink-0"
+                                  style={{ color: palette.mutedText }}
+                                  aria-label={`Remove ${surf.label} background image`}
+                                >
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                  <span>Clear</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {surf.imageUrl ? (
+                              <div className="space-y-2">
+                                <img
+                                  src={surf.imageUrl}
+                                  alt={`${surf.label} background preview`}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-24 object-cover border"
+                                  style={{ borderColor: palette.borderSubtle }}
+                                />
+                                <div
+                                  className="grid grid-cols-2 border"
+                                  style={{ borderColor: palette.border }}
+                                >
+                                  {(['cover', 'tile'] as SurfaceImageFit[]).map((mode) => {
+                                    const activeFit = surf.fit === mode;
+                                    return (
+                                      <button
+                                        key={mode}
+                                        type="button"
+                                        disabled={!canModify}
+                                        onClick={() => surf.onFitChange(mode)}
+                                        className="py-1.5 text-[11px] uppercase tracking-[0.08em] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                                        style={{
+                                          backgroundColor: activeFit
+                                            ? palette.accent
+                                            : 'transparent',
+                                          color: activeFit
+                                            ? palette.accentText
+                                            : palette.mutedText,
+                                        }}
+                                      >
+                                        {mode === 'cover' ? 'Full Fit' : 'Tiled'}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ) : (
+                              <div
+                                className="h-24 border border-dashed flex flex-col items-center justify-center px-2 text-center"
+                                style={{ borderColor: palette.borderSubtle }}
+                              >
+                                <ImageIcon
+                                  className="w-4 h-4 mb-1 opacity-55"
+                                  style={{ color: palette.mutedText }}
+                                  aria-hidden="true"
+                                />
+                                <span
+                                  className="text-[11px]"
+                                  style={{ color: palette.mutedText }}
+                                >
+                                  Using color &amp; finish
+                                </span>
+                              </div>
+                            )}
+
+                            <label
+                              className={`min-h-[40px] px-3 py-2 border flex items-center justify-center gap-1.5 text-xs uppercase tracking-[0.12em] transition-colors whitespace-nowrap shrink-0 ${
+                                canModify
+                                  ? 'cursor-pointer hover:opacity-85'
+                                  : 'opacity-45 cursor-not-allowed'
+                              }`}
+                              style={{
+                                borderColor: palette.border,
+                                color: palette.text,
+                                backgroundColor: palette.surfaceDeep,
+                              }}
+                            >
+                              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {isBusy
+                                  ? 'Processing...'
+                                  : surf.imageUrl
+                                  ? 'Replace'
+                                  : 'Upload Image'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={!canModify || isBusy}
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  void handleSurfaceImageSelected(surf.key, file);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Architecture & Materials */}
@@ -1795,7 +2465,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                             wallPattern: e.target.value as WallPatternStyle,
                           })
                         }
-                        className="w-full px-3 py-2 border text-xs"
+                        className="w-full px-3 py-2 border text-base sm:text-xs"
                         style={inputStyle}
                       >
                         {WALL_PATTERNS.map((wp) => (
@@ -1820,12 +2490,62 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                             floorFinish: e.target.value as FloorFinishStyle,
                           })
                         }
-                        className="w-full px-3 py-2 border text-xs"
+                        className="w-full px-3 py-2 border text-base sm:text-xs"
                         style={inputStyle}
                       >
                         {FLOOR_FINISHES.map((ff) => (
                           <option key={ff.id} value={ff.id}>
                             {ff.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        className="block text-[11px] uppercase tracking-[0.14em] mb-1.5"
+                        style={{ color: palette.mutedText }}
+                      >
+                        Ceiling Architecture
+                      </label>
+                      <select
+                        value={roomDraft.aesthetic.ceilingPattern ?? 'plain-plaster'}
+                        onChange={(e) =>
+                          updateDraftAesthetic({
+                            ceilingPattern: e.target.value as CeilingPatternStyle,
+                          })
+                        }
+                        className="w-full px-3 py-2 border text-base sm:text-xs"
+                        style={inputStyle}
+                      >
+                        {CEILING_PATTERNS.map((cp) => (
+                          <option key={cp.id} value={cp.id}>
+                            {cp.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        className="block text-[11px] uppercase tracking-[0.14em] mb-1.5"
+                        style={{ color: palette.mutedText }}
+                      >
+                        Chandeliers &amp; Lighting
+                      </label>
+                      <select
+                        value={roomDraft.aesthetic.ceilingRig}
+                        onChange={(e) =>
+                          updateDraftAesthetic({
+                            ceilingRig: e.target.value as CeilingRigStyle,
+                          })
+                        }
+                        className="w-full px-3 py-2 border text-base sm:text-xs"
+                        style={inputStyle}
+                      >
+                        {CEILING_RIGS.map((cr) => (
+                          <option key={cr.id} value={cr.id}>
+                            {cr.label}
                           </option>
                         ))}
                       </select>
@@ -1845,7 +2565,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                             seatingStyle: e.target.value as SeatingStyle,
                           })
                         }
-                        className="w-full px-3 py-2 border text-xs"
+                        className="w-full px-3 py-2 border text-base sm:text-xs"
                         style={inputStyle}
                       >
                         {SEATING_STYLES.map((ss) => (
@@ -1861,24 +2581,27 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         className="block text-[11px] uppercase tracking-[0.14em] mb-1.5"
                         style={{ color: palette.mutedText }}
                       >
-                        Ceiling Lighting Rig
+                        Open-Floor Partition Walls
                       </label>
                       <select
-                        value={roomDraft.aesthetic.ceilingRig}
+                        value={roomDraft.aesthetic.partitionLayout ?? 'none'}
                         onChange={(e) =>
                           updateDraftAesthetic({
-                            ceilingRig: e.target.value as CeilingRigStyle,
+                            partitionLayout: e.target.value as PartitionLayoutStyle,
                           })
                         }
-                        className="w-full px-3 py-2 border text-xs"
+                        className="w-full px-3 py-2 border text-base sm:text-xs"
                         style={inputStyle}
                       >
-                        {CEILING_RIGS.map((cr) => (
-                          <option key={cr.id} value={cr.id}>
-                            {cr.label}
+                        {PARTITION_LAYOUTS.map((pl) => (
+                          <option key={pl.id} value={pl.id}>
+                            {pl.label}
                           </option>
                         ))}
                       </select>
+                      <p className="mt-1 text-[10px]" style={{ color: palette.mutedText }}>
+                        Preserves wide walkable aisles around all pedestals and perimeter walls.
+                      </p>
                     </div>
                   </div>
 
@@ -2002,7 +2725,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                           onChange={(e) =>
                             setExConfig({ ...exConfig, title: e.target.value })
                           }
-                          className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                          className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                           style={inputStyle}
                         />
                       </div>
@@ -2019,7 +2742,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                           onChange={(e) =>
                             setExConfig({ ...exConfig, subtitle: e.target.value })
                           }
-                          className="w-full px-3.5 py-2.5 border text-sm focus:outline-none"
+                          className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none"
                           style={inputStyle}
                         />
                       </div>
@@ -2039,7 +2762,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                               curatorialStatement: e.target.value,
                             })
                           }
-                          className="w-full px-3.5 py-2.5 border text-sm focus:outline-none resize-none"
+                          className="w-full px-3.5 py-2.5 border text-base sm:text-sm focus:outline-none resize-none"
                           style={inputStyle}
                         />
                       </div>

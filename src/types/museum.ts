@@ -2,9 +2,17 @@ export type WingId =
   | 'ultramarine-sanctum'
   | 'obsidian-hall'
   | 'nocturne-cuts'
-  | 'midnight-analog';
+  | 'midnight-analog'
+  | 'center-partition-a'
+  | 'center-partition-b';
 
-export type WallDirection = 'North' | 'East' | 'South' | 'West';
+export type WallDirection =
+  | 'North'
+  | 'East'
+  | 'South'
+  | 'West'
+  | 'Partition North'
+  | 'Partition South';
 
 export type FrameStyle =
   | 'antique-brass'
@@ -14,13 +22,21 @@ export type FrameStyle =
 
 export type MatStyle = 'none' | 'cream' | 'charcoal';
 
-export type ArtifactKind = 'collage' | 'video' | 'sculpture-3d' | 'installation';
+export type ArtifactKind =
+  | 'collage'
+  | 'video'
+  | 'sculpture-3d'
+  | 'installation'
+  | 'book';
 
 export type ProceduralSculpturePreset =
   | 'vesica-totem'
   | 'monolith-prism'
   | 'kinetic-orrery'
-  | 'neural-coral';
+  | 'neural-coral'
+  | 'classical-bust'
+  | 'armillary-sphere'
+  | 'candelabra-relic';
 
 export type ProceduralVideoPreset =
   | 'cobalt-pulse'
@@ -53,23 +69,69 @@ export type FloorFinishStyle =
   | 'nero-marquina'
   | 'brutalist-concrete';
 
-export type SeatingStyle = 'octagonal-benches' | 'linear-benches' | 'minimal-none';
+export type CeilingPatternStyle =
+  | 'plain-plaster'
+  | 'coffered-caissons'
+  | 'gothic-rib-vault'
+  | 'starlight-fresco'
+  | 'timber-beams'
+  | 'baroque-stucco';
 
-export type CeilingRigStyle = 'oculus-ring' | 'track-beams' | 'suspended-halos';
+export type SeatingStyle =
+  | 'royal-thrones'
+  | 'imperial-settees'
+  | 'baroque-fauteuils'
+  | 'tufted-ottomans'
+  | 'marble-divans'
+  | 'octagonal-benches'
+  | 'linear-benches'
+  | 'minimal-none';
+
+export type PartitionLayoutStyle =
+  | 'none'
+  | 'twin-monoliths'
+  | 'staggered-baffles'
+  | 'central-cross';
+
+export type CeilingRigStyle =
+  | 'crystal-chandelier'
+  | 'wrought-iron-chandelier'
+  | 'brass-candelabra'
+  | 'oculus-ring'
+  | 'suspended-halos'
+  | 'track-beams';
+
+export type SurfaceImageFit = 'cover' | 'tile';
 
 export interface RoomAesthetic {
   presetId: string;
   wallColor: string;
   floorColor: string;
+  ceilingColor?: string;
   accentColor: string;
   secondaryAccentColor: string;
   wallPattern: WallPatternStyle;
   floorFinish: FloorFinishStyle;
+  ceilingPattern?: CeilingPatternStyle;
+  wallImageUrl?: string;
+  floorImageUrl?: string;
+  ceilingImageUrl?: string;
+  wallImageFit?: SurfaceImageFit;
+  floorImageFit?: SurfaceImageFit;
+  ceilingImageFit?: SurfaceImageFit;
   seatingStyle: SeatingStyle;
+  partitionLayout?: PartitionLayoutStyle;
   showColumns: boolean;
   ceilingRig: CeilingRigStyle;
   floatingMotes: boolean;
-  fogDensity: number; // 0.004 to 0.032
+  fogDensity: number; // 0.002 to 0.05
+}
+
+export interface BookChapter {
+  id: string;
+  title: string;
+  epigraph?: string;
+  body: string;
 }
 
 export interface ArtistAccount {
@@ -124,11 +186,15 @@ export interface Artwork {
   sculpturePreset?: ProceduralSculpturePreset;
   hasVitrine?: boolean;
   accentColor?: string;
+  bookCoverColor?: string;
+  bookSubtitle?: string;
+  bookChapters?: BookChapter[];
   placement?: 'wall' | 'pedestal';
   wing: WingId;
   frameStyle: FrameStyle;
   matStyle: MatStyle;
   spotlightIntensity: number; // 0.3 to 1.5
+  displayScale?: number; // 0.5 to 1.8 wall artwork sizing multiplier
   aspectRatio?: 'portrait' | 'landscape' | 'square';
   createdAt: number;
 }

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Fondation Nocturne — Permanent Collection &amp; Spatial Archives</title>
     <meta name="description" content="A curated 360-degree nocturnal art institution presenting contemporary collage, moving image installations, and spatial sculpture." />
     <meta property="og:title" content="Fondation Nocturne — Permanent Collection" />
@@ -13,7 +13,33 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-[#02030D] text-[#EDF2FC] antialiased selection:bg-[#2D4BFF]/35 selection:text-[#EDF2FC]">
+  <body class="bg-[#111114] text-[#ECECEC] antialiased selection:bg-[#2D4BFF]/35 selection:text-[#EDF2FC]">
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('fondation_nocturne_light_theme') === 'true') {
+            document.documentElement.style.backgroundColor = '#E6E3DC';
+            document.body.style.backgroundColor = '#E6E3DC';
+            document.body.style.color = '#18181B';
+            return;
+          }
+          var raw = localStorage.getItem('fondation_nocturne_sync_core_v1');
+          if (!raw) return;
+          var parsed = JSON.parse(raw);
+          var rooms = parsed && parsed.rooms;
+          if (!Array.isArray(rooms) || rooms.length === 0) return;
+          var activeId = localStorage.getItem('fondation_nocturne_active_room');
+          var room = rooms.find(function (r) { return r && r.id === activeId; }) || rooms[0];
+          var aes = room && room.aesthetic;
+          if (!aes) return;
+          var bg = aes.wallColor || aes.floorColor;
+          if (typeof bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(bg)) {
+            document.documentElement.style.backgroundColor = bg;
+            document.body.style.backgroundColor = bg;
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

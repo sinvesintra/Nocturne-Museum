@@ -35,11 +35,11 @@ export const EntranceHero: React.FC<EntranceHeroProps> = ({
   return (
     <section
       aria-label="Exhibition Foyer"
-      className="relative min-h-screen w-full pt-24 pb-16 px-6 sm:px-12 lg:px-20 flex flex-col justify-center overflow-hidden transition-colors duration-300"
+      className="relative min-h-[100dvh] w-full pt-20 sm:pt-24 pb-12 sm:pb-16 px-4 sm:px-12 lg:px-20 flex flex-col justify-center overflow-hidden transition-colors duration-300"
       style={{
         backgroundColor: palette.bg,
         backgroundImage: palette.isLight
-          ? `linear-gradient(180deg, #FFFFFF 0%, ${palette.bg} 100%)`
+          ? `linear-gradient(180deg, #F6F4EF 0%, ${palette.bg} 100%)`
           : `radial-gradient(ellipse 65% 58% at 50% 18%, ${palette.accent}33 0%, ${activeRoom.aesthetic.wallColor}66 48%, transparent 82%), linear-gradient(180deg, ${activeRoom.aesthetic.wallColor}55 0%, ${palette.bg} 78%)`,
       }}
     >
@@ -239,7 +239,7 @@ export const EntranceHero: React.FC<EntranceHeroProps> = ({
                   } transition-transform duration-300 group-hover:scale-[1.015]`}
                   style={{
                     background: palette.isLight
-                      ? '#E5E2DC'
+                      ? '#D6D2C9'
                       : `linear-gradient(155deg, ${palette.accent} 0%, ${activeRoom.aesthetic.wallColor} 48%, ${palette.secondaryAccent} 100%)`,
                     boxShadow: palette.isLight
                       ? '0 18px 44px rgba(20, 20, 24, 0.14)'

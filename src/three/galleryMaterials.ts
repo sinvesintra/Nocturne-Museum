@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { ArtistRoom, Artwork, RoomAesthetic, WingInfo } from '../types/museum';
+import {
+  ArtistRoom,
+  Artwork,
+  RoomAesthetic,
+  SurfaceImageFit,
+  WingInfo,
+} from '../types/museum';
 import { ROOM_AESTHETIC_PRESETS } from '../data/defaultExhibition';
 import { hexToRgba, isLightAesthetic, isLightHex, mixHex } from '../utils/theme';
 
@@ -29,10 +35,10 @@ export function createPlasterTextures(
   const baseWall = aesthetic.wallColor;
   const lightModeWall = isLightHex(baseWall);
   const darkTint = lightModeWall
-    ? mixHex(baseWall, '#C6C2B8', 0.32)
+    ? mixHex(baseWall, '#B8B3A8', 0.36)
     : mixHex('#010105', baseWall, 0.45);
   const brightTint = lightModeWall
-    ? mixHex(baseWall, '#FFFFFF', 0.65)
+    ? mixHex(baseWall, '#FAF9F5', 0.32)
     : mixHex(baseWall, aesthetic.accentColor, 0.24);
   const metalTint = lightModeWall
     ? mixHex('#8A877F', aesthetic.secondaryAccentColor, 0.35)
@@ -44,15 +50,15 @@ export function createPlasterTextures(
   rCtx.fillStyle = lightModeWall ? '#efefef' : '#dedede';
   rCtx.fillRect(0, 0, size, size);
 
-  const mottleCount = aesthetic.wallPattern === 'plain-matte' ? 180 : 520;
+  const mottleCount = aesthetic.wallPattern === 'plain-matte' ? 50 : 130;
   const mottleDarkAlpha = aesthetic.wallPattern === 'plain-matte' ? 0.025 : lightModeWall ? 0.04 : 0.085;
-  const mottleLightAlpha = aesthetic.wallPattern === 'plain-matte' ? 0.03 : lightModeWall ? 0.05 : 0.075;
+  const mottleLightAlpha = aesthetic.wallPattern === 'plain-matte' ? 0.025 : lightModeWall ? 0.04 : 0.075;
 
   // Subtle surface mottling in plaster/stone walls
   for (let i = 0; i < mottleCount; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const r = 18 + Math.random() * 46;
+    const r = 22 + Math.random() * 52;
     cCtx.fillStyle =
       i % 2 === 0
         ? hexToRgba(brightTint, mottleLightAlpha)
@@ -466,13 +472,13 @@ export function createSlateFloorTextures(
   const baseFloor = aesthetic.floorColor;
   const lightModeFloor = isLightHex(baseFloor);
   const darkFloor = lightModeFloor
-    ? mixHex(baseFloor, '#ABA69B', 0.36)
+    ? mixHex(baseFloor, '#9E998E', 0.38)
     : mixHex('#000002', baseFloor, 0.52);
   const accentMix = lightModeFloor
-    ? mixHex(baseFloor, '#D2CEC4', 0.32)
+    ? mixHex(baseFloor, '#C4C0B5', 0.34)
     : mixHex(baseFloor, aesthetic.accentColor, 0.14);
   const lightFloor = lightModeFloor
-    ? mixHex(baseFloor, '#FFFFFF', 0.48)
+    ? mixHex(baseFloor, '#ECEAE3', 0.35)
     : mixHex(baseFloor, aesthetic.secondaryAccentColor, 0.24);
 
   cCtx.fillStyle = baseFloor;
@@ -482,20 +488,20 @@ export function createSlateFloorTextures(
 
   if (finish === 'matte-gallery-concrete') {
     // Smooth matte pale architectural concrete / honed limestone (no shine, minimal quiet seams)
-    rCtx.fillStyle = '#e4e4e4';
+    rCtx.fillStyle = '#e8e8e8';
     rCtx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 80; i++) {
       const cx = Math.random() * size;
       const cy = Math.random() * size;
-      const rad = 24 + Math.random() * 58;
+      const rad = 28 + Math.random() * 62;
       cCtx.fillStyle =
-        i % 2 === 0 ? hexToRgba(lightFloor, 0.06) : hexToRgba(darkFloor, 0.055);
+        i % 2 === 0 ? hexToRgba(lightFloor, 0.055) : hexToRgba(darkFloor, 0.06);
       cCtx.beginPath();
       cCtx.ellipse(cx, cy, rad, rad * 0.72, Math.random() * Math.PI, 0, Math.PI * 2);
       cCtx.fill();
 
-      const rv = 218 + Math.floor(Math.random() * 28);
+      const rv = 220 + Math.floor(Math.random() * 24);
       rCtx.fillStyle = `rgba(${rv}, ${rv}, ${rv}, 0.12)`;
       rCtx.beginPath();
       rCtx.arc(cx, cy, rad * 0.6, 0, Math.PI * 2);
@@ -503,19 +509,19 @@ export function createSlateFloorTextures(
     }
 
     // Subtle control expansion joint
-    cCtx.strokeStyle = hexToRgba(darkFloor, 0.26);
+    cCtx.strokeStyle = hexToRgba(darkFloor, 0.28);
     cCtx.lineWidth = 1.2;
     cCtx.strokeRect(0.5, 0.5, size - 1, size - 1);
   } else if (finish === 'pale-gallery-oak') {
     // Classic bright museum wide-plank brushed pale oak (matte natural timber)
     const oakBase = lightModeFloor ? baseFloor : mixHex(baseFloor, '#C9BCA8', 0.55);
     const oakShade = mixHex(oakBase, '#9E907C', 0.28);
-    const oakLight = mixHex(oakBase, '#F6F2EA', 0.45);
+    const oakLight = mixHex(oakBase, '#EFECE5', 0.38);
 
     cCtx.fillStyle = oakBase;
     cCtx.fillRect(0, 0, size, size);
 
-    rCtx.fillStyle = '#d6d6d6';
+    rCtx.fillStyle = '#dadada';
     rCtx.fillRect(0, 0, size, size);
 
     const plankW = 64;
@@ -525,13 +531,13 @@ export function createSlateFloorTextures(
         idx % 3 === 0
           ? hexToRgba(oakShade, 0.16)
           : idx % 2 === 0
-          ? hexToRgba(oakLight, 0.18)
+          ? hexToRgba(oakLight, 0.16)
           : hexToRgba(oakBase, 0.1);
       cCtx.fillRect(px, 0, plankW, size);
 
       // Gentle longitudinal wood grain
-      for (let g = 0; g < 16; g++) {
-        const gx = px + 4 + ((g * 3.7) % (plankW - 8));
+      for (let g = 0; g < 10; g++) {
+        const gx = px + 4 + ((g * 5.7) % (plankW - 8));
         cCtx.strokeStyle = hexToRgba(oakShade, 0.14);
         cCtx.lineWidth = 1;
         cCtx.beginPath();
@@ -581,10 +587,10 @@ export function createSlateFloorTextures(
     });
 
     // Subtle limestone clouding
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 85; i++) {
       const px = Math.random() * size;
       const py = Math.random() * size;
-      const rad = 10 + Math.random() * 24;
+      const rad = 14 + Math.random() * 28;
       cCtx.fillStyle =
         i % 2 === 0 ? hexToRgba(darkFloor, 0.08) : hexToRgba(lightFloor, 0.06);
       cCtx.beginPath();
@@ -614,7 +620,7 @@ export function createSlateFloorTextures(
       });
     });
   } else if (finish === 'vampire-crimson-carpet') {
-    // Rich woven plush carpet (deep velvet matte, zero specular glare)
+    // Rich woven plush carpet (deep velvet matte, fast tiled weave pattern)
     const carpetBase = mixHex(baseFloor, aesthetic.accentColor, 0.16);
     cCtx.fillStyle = carpetBase;
     cCtx.fillRect(0, 0, size, size);
@@ -622,12 +628,19 @@ export function createSlateFloorTextures(
     rCtx.fillStyle = '#f4f4f4';
     rCtx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 1800; i++) {
-      const px = Math.random() * size;
-      const py = Math.random() * size;
-      cCtx.fillStyle =
+    const tile = document.createElement('canvas');
+    tile.width = 64;
+    tile.height = 64;
+    const tCtx = tile.getContext('2d')!;
+    for (let i = 0; i < 90; i++) {
+      tCtx.fillStyle =
         i % 2 === 0 ? hexToRgba(darkFloor, 0.16) : hexToRgba(accentMix, 0.1);
-      cCtx.fillRect(px, py, 2, 2);
+      tCtx.fillRect(Math.random() * 64, Math.random() * 64, 2, 2);
+    }
+    const pattern = cCtx.createPattern(tile, 'repeat');
+    if (pattern) {
+      cCtx.fillStyle = pattern;
+      cCtx.fillRect(0, 0, size, size);
     }
 
     const cell = 64;
@@ -734,22 +747,22 @@ export function createSlateFloorTextures(
     rCtx.fillStyle = '#9c9c9c';
     rCtx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < 80; i++) {
       cCtx.fillStyle =
         i % 2 === 0 ? hexToRgba(darkFloor, 0.12) : hexToRgba(accentMix, 0.08);
       cCtx.beginPath();
-      cCtx.arc(Math.random() * size, Math.random() * size, 12 + Math.random() * 28, 0, Math.PI * 2);
+      cCtx.arc(Math.random() * size, Math.random() * size, 14 + Math.random() * 32, 0, Math.PI * 2);
       cCtx.fill();
     }
 
-    for (let v = 0; v < 10; v++) {
+    for (let v = 0; v < 8; v++) {
       let vx = Math.random() * size;
       let vy = Math.random() * size;
       cCtx.strokeStyle = hexToRgba(lightFloor, 0.32);
       cCtx.lineWidth = v % 3 === 0 ? 1.8 : 0.9;
       cCtx.beginPath();
       cCtx.moveTo(vx, vy);
-      for (let seg = 0; seg < 5; seg++) {
+      for (let seg = 0; seg < 4; seg++) {
         vx += 34 + (Math.random() - 0.3) * 36;
         vy += 28 + (Math.random() - 0.4) * 34;
         cCtx.lineTo(vx, vy);
@@ -765,10 +778,10 @@ export function createSlateFloorTextures(
     rCtx.fillStyle = '#e0e0e0';
     rCtx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 85; i++) {
       const px = Math.random() * size;
       const py = Math.random() * size;
-      const rad = 16 + Math.random() * 44;
+      const rad = 18 + Math.random() * 48;
       cCtx.fillStyle =
         i % 2 === 0 ? hexToRgba(darkFloor, 0.075) : hexToRgba(lightFloor, 0.06);
       cCtx.beginPath();
@@ -792,10 +805,10 @@ export function createSlateFloorTextures(
     rCtx.fillRect(0, 0, size, size);
 
     // Broad organic stone clouding instead of noisy rectangular speckles
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < 85; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
-      const rad = 18 + Math.random() * 48;
+      const rad = 20 + Math.random() * 52;
       cCtx.fillStyle =
         i % 2 === 0 ? hexToRgba(darkFloor, 0.08) : hexToRgba(accentMix, 0.075);
       cCtx.beginPath();
@@ -805,7 +818,7 @@ export function createSlateFloorTextures(
 
     if (finish === 'terrazzo-fleck') {
       const secondaryFleck = mixHex(baseFloor, aesthetic.secondaryAccentColor, 0.35);
-      for (let i = 0; i < 420; i++) {
+      for (let i = 0; i < 180; i++) {
         const x = Math.random() * size;
         const y = Math.random() * size;
         const rad = 1.4 + Math.random() * 3.4;
@@ -851,6 +864,319 @@ export function createSlateFloorTextures(
   roughnessMap.anisotropy = maxAnisotropy;
 
   return { map, roughnessMap };
+}
+
+/**
+ * Generates customized ceiling surface textures (plain plaster, coffered caissons, gothic rib vault, starlight fresco, timber beams, baroque stucco).
+ */
+export function createCeilingTextures(
+  aesthetic: RoomAesthetic = FALLBACK_AESTHETIC,
+  maxAnisotropy = 4
+): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cCtx = colorCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const lightMode = isLightAesthetic(aesthetic);
+  const baseCeiling =
+    aesthetic.ceilingColor ||
+    (lightMode
+      ? mixHex('#E4E0D8', aesthetic.wallColor, 0.45)
+      : mixHex('#060810', aesthetic.wallColor, 0.55));
+  const isLightCeil = isLightHex(baseCeiling);
+
+  const darkTint = isLightCeil
+    ? mixHex(baseCeiling, '#A8A296', 0.44)
+    : mixHex('#020306', baseCeiling, 0.52);
+  const brightTint = isLightCeil
+    ? mixHex(baseCeiling, '#FAF8F4', 0.35)
+    : mixHex(baseCeiling, aesthetic.accentColor, 0.2);
+  const metalTint = isLightCeil
+    ? mixHex('#857D6D', aesthetic.accentColor, 0.4)
+    : mixHex(aesthetic.accentColor, aesthetic.secondaryAccentColor, 0.5);
+
+  const pattern = aesthetic.ceilingPattern ?? 'coffered-caissons';
+
+  cCtx.fillStyle = baseCeiling;
+  cCtx.fillRect(0, 0, size, size);
+
+  rCtx.fillStyle = '#ebebeb';
+  rCtx.fillRect(0, 0, size, size);
+
+  if (pattern === 'plain-plaster') {
+    for (let i = 0; i < 45; i++) {
+      cCtx.fillStyle =
+        i % 2 === 0 ? hexToRgba(brightTint, 0.03) : hexToRgba(darkTint, 0.03);
+      cCtx.beginPath();
+      cCtx.arc(Math.random() * size, Math.random() * size, 24 + Math.random() * 48, 0, Math.PI * 2);
+      cCtx.fill();
+    }
+  } else if (pattern === 'coffered-caissons') {
+    const cell = size / 2;
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 2; col++) {
+        const x = col * cell;
+        const y = row * cell;
+        // Outer beam frame
+        cCtx.strokeStyle = hexToRgba(darkTint, 0.72);
+        cCtx.lineWidth = 14;
+        cCtx.strokeRect(x + 7, y + 7, cell - 14, cell - 14);
+
+        // Stepped inner recess shadow
+        cCtx.fillStyle = hexToRgba(darkTint, 0.24);
+        cCtx.fillRect(x + 28, y + 28, cell - 56, cell - 56);
+
+        cCtx.strokeStyle = hexToRgba(metalTint, 0.36);
+        cCtx.lineWidth = 2.5;
+        cCtx.strokeRect(x + 34, y + 34, cell - 68, cell - 68);
+
+        // Inner medallion boss
+        const cx = x + cell / 2;
+        const cy = y + cell / 2;
+        cCtx.strokeStyle = hexToRgba(metalTint, 0.32);
+        cCtx.lineWidth = 2;
+        cCtx.beginPath();
+        cCtx.arc(cx, cy, 26, 0, Math.PI * 2);
+        cCtx.stroke();
+        cCtx.beginPath();
+        cCtx.arc(cx, cy, 8, 0, Math.PI * 2);
+        cCtx.fillStyle = hexToRgba(metalTint, 0.28);
+        cCtx.fill();
+
+        rCtx.strokeStyle = 'rgba(135,135,135,0.65)';
+        rCtx.lineWidth = 3;
+        rCtx.strokeRect(x + 34, y + 34, cell - 68, cell - 68);
+      }
+    }
+  } else if (pattern === 'gothic-rib-vault') {
+    // Diagonal crossed limestone vaulting ribs + central boss
+    const cells = 2;
+    const step = size / cells;
+    for (let r = 0; r < cells; r++) {
+      for (let c = 0; c < cells; c++) {
+        const x = c * step;
+        const y = r * step;
+        cCtx.fillStyle = hexToRgba(darkTint, 0.2);
+        cCtx.fillRect(x + 6, y + 6, step - 12, step - 12);
+
+        // Stone courses
+        cCtx.strokeStyle = hexToRgba(darkTint, 0.35);
+        cCtx.lineWidth = 1.4;
+        for (let k = 1; k < 4; k++) {
+          cCtx.beginPath();
+          cCtx.moveTo(x, y + (step / 4) * k);
+          cCtx.lineTo(x + step, y + (step / 4) * k);
+          cCtx.stroke();
+        }
+
+        // Rib groin diagonals
+        cCtx.strokeStyle = hexToRgba(darkTint, 0.85);
+        cCtx.lineWidth = 9;
+        cCtx.beginPath();
+        cCtx.moveTo(x, y);
+        cCtx.lineTo(x + step, y + step);
+        cCtx.moveTo(x + step, y);
+        cCtx.lineTo(x, y + step);
+        cCtx.stroke();
+
+        // Highlight stone bevel on ribs
+        cCtx.strokeStyle = hexToRgba(brightTint, 0.26);
+        cCtx.lineWidth = 2;
+        cCtx.beginPath();
+        cCtx.moveTo(x, y);
+        cCtx.lineTo(x + step, y + step);
+        cCtx.moveTo(x + step, y);
+        cCtx.lineTo(x, y + step);
+        cCtx.stroke();
+
+        // Boss keystone
+        cCtx.fillStyle = hexToRgba(metalTint, 0.45);
+        cCtx.beginPath();
+        cCtx.arc(x + step / 2, y + step / 2, 16, 0, Math.PI * 2);
+        cCtx.fill();
+      }
+    }
+    cCtx.strokeStyle = hexToRgba(darkTint, 0.85);
+    cCtx.lineWidth = 10;
+    cCtx.strokeRect(0, 0, size, size);
+    cCtx.beginPath();
+    cCtx.moveTo(size / 2, 0);
+    cCtx.lineTo(size / 2, size);
+    cCtx.moveTo(0, size / 2);
+    cCtx.lineTo(size, size / 2);
+    cCtx.stroke();
+  } else if (pattern === 'starlight-fresco') {
+    // Deep celestial fresco with geometric meridian arcs and understated gilt stars
+    for (let i = 0; i < 65; i++) {
+      cCtx.fillStyle = hexToRgba(brightTint, 0.055);
+      cCtx.beginPath();
+      cCtx.arc(Math.random() * size, Math.random() * size, 28 + Math.random() * 52, 0, Math.PI * 2);
+      cCtx.fill();
+    }
+    cCtx.strokeStyle = hexToRgba(metalTint, 0.24);
+    cCtx.lineWidth = 1.5;
+    for (let rad = 52; rad <= 260; rad += 52) {
+      cCtx.beginPath();
+      cCtx.arc(size / 2, size / 2, rad, 0, Math.PI * 2);
+      cCtx.stroke();
+    }
+    for (let i = 0; i < 72; i++) {
+      const sx = ((i * 197 + 43) % (size - 24)) + 12;
+      const sy = ((i * 283 + 71) % (size - 24)) + 12;
+      const r = i % 7 === 0 ? 2.4 : 1.3;
+      cCtx.fillStyle = hexToRgba(aesthetic.secondaryAccentColor, i % 5 === 0 ? 0.65 : 0.35);
+      cCtx.beginPath();
+      cCtx.arc(sx, sy, r, 0, Math.PI * 2);
+      cCtx.fill();
+    }
+  } else if (pattern === 'timber-beams') {
+    // Architectural oak beams over warm plaster ceiling bays
+    const beamStep = 128;
+    const beamColor = isLightCeil
+      ? mixHex(baseCeiling, '#5C4432', 0.62)
+      : mixHex('#140D08', baseCeiling, 0.35);
+    const beamDark = mixHex('#080503', beamColor, 0.45);
+
+    for (let y = 0; y < size; y += beamStep) {
+      // Beam shadow on plaster
+      cCtx.fillStyle = hexToRgba(darkTint, 0.25);
+      cCtx.fillRect(0, y + 36, size, 12);
+
+      // Timber beam face
+      cCtx.fillStyle = beamColor;
+      cCtx.fillRect(0, y, size, 36);
+
+      // Wood grain lines
+      cCtx.strokeStyle = hexToRgba(beamDark, 0.45);
+      cCtx.lineWidth = 1.2;
+      for (let g = 6; g < 34; g += 6) {
+        cCtx.beginPath();
+        cCtx.moveTo(0, y + g);
+        cCtx.lineTo(size, y + g);
+        cCtx.stroke();
+      }
+    }
+    // Cross purlin
+    cCtx.fillStyle = beamColor;
+    cCtx.fillRect(size / 2 - 22, 0, 44, size);
+    cCtx.strokeStyle = hexToRgba(beamDark, 0.55);
+    cCtx.strokeRect(size / 2 - 22, 0, 44, size);
+  } else {
+    // 'baroque-stucco': ornate framed stucco ovals & filigree
+    const pad = 26;
+    cCtx.strokeStyle = hexToRgba(darkTint, 0.6);
+    cCtx.lineWidth = 6;
+    cCtx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
+
+    cCtx.strokeStyle = hexToRgba(metalTint, 0.45);
+    cCtx.lineWidth = 2.4;
+    cCtx.strokeRect(pad + 14, pad + 14, size - (pad + 14) * 2, size - (pad + 14) * 2);
+
+    cCtx.beginPath();
+    cCtx.ellipse(size / 2, size / 2, size * 0.32, size * 0.24, 0, 0, Math.PI * 2);
+    cCtx.stroke();
+
+    cCtx.beginPath();
+    cCtx.ellipse(size / 2, size / 2, size * 0.18, size * 0.12, 0, 0, Math.PI * 2);
+    cCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  return { map, roughnessMap };
+}
+
+const surfaceImageCache = new Map<string, HTMLImageElement>();
+const MAX_SURFACE_IMAGE_CACHE = 9;
+
+export function loadCachedSurfaceImage(
+  url: string,
+  onLoad: (img: HTMLImageElement) => void,
+  onError?: () => void
+): void {
+  const cached = surfaceImageCache.get(url);
+  if (cached && cached.complete && cached.naturalWidth > 0) {
+    onLoad(cached);
+    return;
+  }
+
+  const img = new Image();
+  if (!url.startsWith('data:') && !url.startsWith('blob:')) {
+    img.crossOrigin = 'anonymous';
+  }
+  img.onload = () => {
+    if (surfaceImageCache.size >= MAX_SURFACE_IMAGE_CACHE) {
+      const oldestKey = surfaceImageCache.keys().next().value;
+      if (oldestKey) surfaceImageCache.delete(oldestKey);
+    }
+    surfaceImageCache.set(url, img);
+    onLoad(img);
+  };
+  img.onerror = () => {
+    onError?.();
+  };
+  img.src = url;
+}
+
+export function createSurfaceImageTexture(
+  img: HTMLImageElement,
+  surfaceWidth: number,
+  surfaceHeight: number,
+  fitMode: SurfaceImageFit = 'cover',
+  maxAnisotropy = 4,
+  tileMeters = 4.5
+): THREE.Texture {
+  const tex = new THREE.Texture(img);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+
+  const iw = Math.max(1, img.naturalWidth || img.width || 1);
+  const ih = Math.max(1, img.naturalHeight || img.height || 1);
+  const imgAspect = iw / ih;
+  const surfAspect = Math.max(0.05, surfaceWidth / Math.max(0.1, surfaceHeight));
+
+  if (fitMode === 'tile') {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    const repY = Math.max(1, surfaceHeight / tileMeters);
+    const repX = Math.max(1, surfaceWidth / (tileMeters * imgAspect));
+    tex.repeat.set(repX, repY);
+    tex.offset.set(0, 0);
+  } else {
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    if (imgAspect > surfAspect) {
+      const rx = surfAspect / imgAspect;
+      tex.repeat.set(rx, 1);
+      tex.offset.set((1 - rx) / 2, 0);
+    } else {
+      const ry = imgAspect / surfAspect;
+      tex.repeat.set(1, ry);
+      tex.offset.set(0, (1 - ry) / 2);
+    }
+  }
+
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function createCharredWoodTexture(maxAnisotropy: number): THREE.CanvasTexture {
@@ -952,21 +1278,22 @@ export function createWingSignTexture(
   const aesthetic = room?.aesthetic ?? FALLBACK_AESTHETIC;
   const lightMode = isLightAesthetic(aesthetic);
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 640;
+  canvas.width = 768;
+  canvas.height = 480;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.75, 0.75);
 
   const bg = lightMode
-    ? '#FFFFFF'
+    ? '#F7F5F0'
     : mixHex('#02030A', aesthetic.floorColor, 0.88);
   ctx.fillStyle = hexToRgba(bg, 0.98);
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, 1024, 640);
 
   ctx.strokeStyle = lightMode
-    ? 'rgba(20, 20, 24, 0.14)'
+    ? 'rgba(20, 20, 24, 0.16)'
     : hexToRgba(aesthetic.secondaryAccentColor, 0.36);
   ctx.lineWidth = 2;
-  ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
+  ctx.strokeRect(20, 20, 1024 - 40, 640 - 40);
 
   ctx.fillStyle = lightMode ? '#52525B' : aesthetic.secondaryAccentColor;
   ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
@@ -981,7 +1308,7 @@ export function createWingSignTexture(
   ctx.fillText(titleLabel, 76, 224);
 
   ctx.strokeStyle = lightMode
-    ? 'rgba(20, 20, 24, 0.12)'
+    ? 'rgba(20, 20, 24, 0.14)'
     : 'rgba(237, 242, 252, 0.14)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -1031,21 +1358,22 @@ export function createArtworkPlacardTexture(
 ): THREE.CanvasTexture {
   const lightMode = isLightAesthetic(aesthetic);
   const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 360;
+  canvas.width = 512;
+  canvas.height = 288;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.8, 0.8);
 
   const bg = lightMode
-    ? '#FFFFFF'
+    ? '#F7F5F0'
     : mixHex('#020308', aesthetic.floorColor, 0.88);
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, 640, 360);
 
   ctx.strokeStyle = lightMode
-    ? 'rgba(20, 20, 24, 0.14)'
+    ? 'rgba(20, 20, 24, 0.16)'
     : hexToRgba(aesthetic.secondaryAccentColor, 0.34);
   ctx.lineWidth = 2;
-  ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+  ctx.strokeRect(6, 6, 640 - 12, 360 - 12);
 
   const kindLabel =
     artwork.kind === 'video'
@@ -1054,6 +1382,8 @@ export function createArtworkPlacardTexture(
       ? 'SCULPTURE'
       : artwork.kind === 'installation'
       ? 'INSTALLATION'
+      : artwork.kind === 'book'
+      ? 'CODEX FOLIO'
       : '';
 
   ctx.fillStyle = lightMode ? '#6B7280' : '#8EA0BE';
@@ -1065,12 +1395,12 @@ export function createArtworkPlacardTexture(
   );
 
   const yearWidth = ctx.measureText(artwork.year).width;
-  ctx.fillText(artwork.year, canvas.width - 36 - yearWidth, 56);
+  ctx.fillText(artwork.year, 640 - 36 - yearWidth, 56);
 
   ctx.fillStyle = lightMode ? '#141417' : '#EDF2FC';
   ctx.font = '500 44px "Cormorant Garamond", Georgia, serif';
   let titleText = artwork.title;
-  while (ctx.measureText(titleText).width > canvas.width - 72 && titleText.length > 4) {
+  while (ctx.measureText(titleText).width > 640 - 72 && titleText.length > 4) {
     titleText = `${titleText.slice(0, -2)}…`;
   }
   ctx.fillText(titleText, 36, 128);
@@ -1087,7 +1417,7 @@ export function createArtworkPlacardTexture(
   let lineCount = 0;
   for (const word of words) {
     const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > canvas.width - 72) {
+    if (ctx.measureText(test).width > 640 - 72) {
       ctx.fillText(line, 36, y);
       line = word;
       y += 30;

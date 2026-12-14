@@ -81,12 +81,12 @@ export function deriveRoomThemePalette(aesthetic: RoomAesthetic): RoomThemePalet
   const light = isLightAesthetic(aesthetic);
 
   if (light) {
-    const bg = mixHex('#FFFFFF', aesthetic.wallColor, 0.35);
-    const surface = '#FFFFFF';
-    const surfaceDeep = '#FCFCFA';
+    const bg = mixHex('#ECE9E2', aesthetic.wallColor, 0.5);
+    const surface = '#FAF9F5';
+    const surfaceDeep = '#F2EFE8';
     const accent =
       getRelativeLuminance(aesthetic.accentColor) > 0.45
-        ? '#18181B'
+        ? '#27272A'
         : aesthetic.accentColor;
     const secondaryAccent =
       getRelativeLuminance(aesthetic.secondaryAccentColor) > 0.42
@@ -99,34 +99,38 @@ export function deriveRoomThemePalette(aesthetic: RoomAesthetic): RoomThemePalet
       surface,
       surfaceDeep,
       accent,
-      accentText: '#FFFFFF',
+      accentText: '#FAF9F5',
       secondaryAccent,
-      border: 'rgba(20, 20, 24, 0.14)',
-      borderSubtle: 'rgba(20, 20, 24, 0.08)',
-      text: '#141417',
-      mutedText: '#62646D',
-      hoverBg: 'rgba(20, 20, 24, 0.045)',
-      backdrop: 'rgba(24, 24, 28, 0.36)',
+      border: 'rgba(24, 24, 28, 0.14)',
+      borderSubtle: 'rgba(24, 24, 28, 0.08)',
+      text: '#18181B',
+      mutedText: '#5A5C64',
+      hoverBg: 'rgba(24, 24, 28, 0.055)',
+      backdrop: 'rgba(24, 24, 28, 0.38)',
     };
   }
 
-  const surface = mixHex(aesthetic.floorColor, aesthetic.wallColor, 0.36);
-  const surfaceDeep = mixHex('#010206', aesthetic.floorColor, 0.72);
-  const bg = mixHex('#010105', aesthetic.floorColor, 0.55);
+  const surface = mixHex('#0E1016', mixHex(aesthetic.floorColor, aesthetic.wallColor, 0.42), 0.72);
+  const surfaceDeep = mixHex('#07080C', aesthetic.floorColor, 0.58);
+  const bg = mixHex('#050609', aesthetic.floorColor, 0.48);
+  const accent =
+    getRelativeLuminance(aesthetic.accentColor) < 0.14
+      ? mixHex(aesthetic.accentColor, '#C8D0E0', 0.45)
+      : aesthetic.accentColor;
 
   return {
     isLight: false,
     bg,
     surface,
     surfaceDeep,
-    accent: aesthetic.accentColor,
-    accentText: '#EDF2FC',
+    accent,
+    accentText: getRelativeLuminance(accent) > 0.46 ? '#141518' : '#F4F5F8',
     secondaryAccent: aesthetic.secondaryAccentColor,
-    border: hexToRgba(aesthetic.accentColor, 0.34),
-    borderSubtle: 'rgba(255, 255, 255, 0.1)',
-    text: '#EDF2FC',
-    mutedText: mixHex('#8E9BB5', aesthetic.secondaryAccentColor, 0.2),
-    hoverBg: 'rgba(255, 255, 255, 0.06)',
-    backdrop: 'rgba(0, 0, 0, 0.72)',
+    border: hexToRgba(accent, 0.3),
+    borderSubtle: 'rgba(255, 255, 255, 0.09)',
+    text: '#F0F1F5',
+    mutedText: mixHex('#9AA2B2', aesthetic.secondaryAccentColor, 0.2),
+    hoverBg: 'rgba(255, 255, 255, 0.055)',
+    backdrop: 'rgba(4, 5, 8, 0.74)',
   };
 }

@@ -90,7 +90,8 @@
           "type": "boolean"
         },
         "aesthetic": {
-          "type": "object"
+          "type": "object",
+          "description": "Gallery architectural finishes, color palette, lighting rig, partition layout, seating style, and optional compressed background image data URLs and fit modes for walls, floor, and ceiling."
         },
         "createdAt": {
           "type": "string",
@@ -140,7 +141,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["collage", "video", "sculpture-3d", "installation"]
+          "enum": ["collage", "video", "sculpture-3d", "installation", "book"]
         },
         "placement": {
           "type": "string",
@@ -186,9 +187,27 @@
           "minLength": 1,
           "maxLength": 750000
         },
+        "bookCoverColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "bookSubtitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "bookChapters": {
+          "type": "array"
+        },
         "wing": {
           "type": "string",
-          "enum": ["ultramarine-sanctum", "obsidian-hall", "nocturne-cuts", "midnight-analog"]
+          "enum": [
+            "ultramarine-sanctum",
+            "obsidian-hall",
+            "nocturne-cuts",
+            "midnight-analog",
+            "center-partition-a",
+            "center-partition-b"
+          ]
         },
         "frameStyle": {
           "type": "string",
@@ -199,6 +218,9 @@
           "enum": ["none", "cream", "charcoal"]
         },
         "spotlightIntensity": {
+          "type": "number"
+        },
+        "displayScale": {
           "type": "number"
         },
         "isPublic": {
