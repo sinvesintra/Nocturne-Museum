@@ -136,60 +136,64 @@ export const EntranceHero: React.FC<EntranceHeroProps> = ({
           )}
 
           {/* Direct Gallery Entry */}
-          <div className="mt-8 w-full max-w-xl">
-            <span
-              className="block text-[10px] font-mono uppercase tracking-[0.22em] mb-3"
-              style={{ color: palette.mutedText }}
-            >
-              Exhibition Galleries
-            </span>
-            <div className="flex flex-wrap gap-2.5">
-              {rooms.map((room) => {
-                const isSelected = room.id === activeRoom.id;
-                return (
-                  <button
-                    key={room.id}
-                    type="button"
-                    onClick={() => onEnterExhibition(room.id)}
-                    className="px-4 py-2.5 border text-left transition-colors"
-                    style={{
-                      backgroundColor: isSelected
-                        ? palette.isLight
-                          ? palette.hoverBg
-                          : `${palette.accent}28`
-                        : palette.surface,
-                      borderColor: isSelected ? palette.accent : palette.border,
-                    }}
-                  >
-                    <span
-                      className="block text-xs font-medium"
-                      style={{ color: palette.text }}
+          {rooms.length > 0 && (
+            <div className="mt-8 w-full max-w-xl">
+              <span
+                className="block text-[10px] font-mono uppercase tracking-[0.22em] mb-3"
+                style={{ color: palette.mutedText }}
+              >
+                Exhibition Galleries
+              </span>
+              <div className="flex flex-wrap gap-2.5">
+                {rooms.map((room) => {
+                  const isSelected = room.id === activeRoom.id;
+                  return (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() => onEnterExhibition(room.id)}
+                      className="px-4 py-2.5 border text-left transition-colors"
+                      style={{
+                        backgroundColor: isSelected
+                          ? palette.isLight
+                            ? palette.hoverBg
+                            : `${palette.accent}28`
+                          : palette.surface,
+                        borderColor: isSelected ? palette.accent : palette.border,
+                      }}
                     >
-                      {room.roomTitle}
-                    </span>
-                    <span
-                      className="block text-[10px] uppercase tracking-[0.14em] mt-0.5"
-                      style={{ color: palette.mutedText }}
-                    >
-                      {room.artistName}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span
+                        className="block text-xs font-medium"
+                        style={{ color: palette.text }}
+                      >
+                        {room.roomTitle}
+                      </span>
+                      <span
+                        className="block text-[10px] uppercase tracking-[0.14em] mt-0.5"
+                        style={{ color: palette.mutedText }}
+                      >
+                        {room.artistName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="mt-8 flex flex-wrap items-center gap-6">
             <button
               type="button"
-              onClick={() => onEnterExhibition(activeRoom.id)}
+              onClick={() => onEnterExhibition(rooms.length > 0 ? activeRoom.id : undefined)}
               className="group inline-flex items-center gap-3 px-7 py-3.5 text-xs font-medium uppercase tracking-[0.18em] transition-opacity hover:opacity-90"
               style={{
                 backgroundColor: palette.accent,
                 color: palette.accentText,
               }}
             >
-              <span>Enter {activeRoom.roomTitle}</span>
+              <span>
+                {rooms.length > 0 ? `Enter ${activeRoom.roomTitle}` : 'View Galleries'}
+              </span>
               <ArrowRight
                 className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1"
                 aria-hidden="true"

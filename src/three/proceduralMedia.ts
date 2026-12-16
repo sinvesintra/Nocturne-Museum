@@ -11,8 +11,8 @@ export function drawProceduralVideoFrame(
   h: number,
   preset: ProceduralVideoPreset,
   elapsed: number,
-  accentColor = '#2D4BFF',
-  secondaryColor = '#A8C9B8'
+  accentColor = '#E297A3',
+  secondaryColor = '#F5E4E7'
 ): void {
   const cx = w * 0.5;
   const cy = h * 0.5;
@@ -134,14 +134,14 @@ export function drawProceduralVideoFrame(
     return;
   }
 
-  // Default: 'cobalt-pulse' — Klein ultramarine vesica portal & radial interference
-  ctx.fillStyle = '#02062B';
+  // Default: 'cobalt-pulse' — Crimson rose vesica portal & radial interference
+  ctx.fillStyle = '#1A070B';
   ctx.fillRect(0, 0, w, h);
 
   const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.55);
   glow.addColorStop(0, hexToRgba(accentColor, 0.45));
-  glow.addColorStop(0.45, 'rgba(6, 18, 120, 0.35)');
-  glow.addColorStop(1, 'rgba(2, 4, 24, 0)');
+  glow.addColorStop(0.45, 'rgba(120, 18, 36, 0.35)');
+  glow.addColorStop(1, 'rgba(24, 4, 8, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 

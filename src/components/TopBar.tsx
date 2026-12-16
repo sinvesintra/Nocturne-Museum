@@ -17,6 +17,7 @@ import {
   Moon,
   Menu,
   X,
+  Compass,
 } from 'lucide-react';
 import { ArtistAccount, ArtistRoom, Artwork } from '../types/museum';
 import { deriveRoomThemePalette } from '../utils/theme';
@@ -51,6 +52,8 @@ interface TopBarProps {
   onToggleCuratorMode: () => void;
   currentUser: User | null;
   artistAccount: ArtistAccount | null;
+  tourActive: boolean;
+  onToggleGuidedTour: () => void;
   onOpenAuthModal: (mode: 'auth' | 'register-room') => void;
   onSignOut: () => void;
 }
@@ -80,6 +83,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleCuratorMode,
   currentUser,
   artistAccount,
+  tourActive,
+  onToggleGuidedTour,
   onOpenAuthModal,
   onSignOut,
 }) => {
@@ -583,6 +588,22 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
+          onClick={onToggleGuidedTour}
+          aria-pressed={tourActive}
+          title="Automated Cinematic Guided Tour"
+          className={`inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-2 text-[11px] font-medium tracking-[0.12em] uppercase transition-colors whitespace-nowrap shrink-0 border ${hoverBgClass}`}
+          style={{
+            backgroundColor: tourActive ? palette.accent : palette.surface,
+            borderColor: tourActive ? palette.accent : palette.border,
+            color: tourActive ? palette.accentText : palette.text,
+          }}
+        >
+          <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+          <span className="hidden lg:inline">{tourActive ? 'Tour Active' : 'Guided Tour'}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={onOpenGuestbook}
           aria-label="Open Visitor Ledger"
           className="md:hidden p-2 border transition-colors"
@@ -687,7 +708,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     style={{ color: palette.mutedText }}
                   >
                     {artistAccount?.isFounder
-                      ? 'Exclusive Curator · Ultramarine Sanctum'
+                      ? 'Exclusive Curator · Rose Sanctum'
                       : 'Registered Artist Account'}
                   </p>
                   <p

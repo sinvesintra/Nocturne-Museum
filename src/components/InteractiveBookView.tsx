@@ -165,7 +165,7 @@ export const InteractiveBookView: React.FC<InteractiveBookViewProps> = ({
   }, [artwork.id, artwork.bookChapters, artwork.bookSubtitle, artwork.artistNote]);
 
   const pages = useMemo(() => paginateChapters(artwork), [artwork]);
-  const coverColor = artwork.bookCoverColor || palette.accent || '#1C2E5A';
+  const coverColor = artwork.bookCoverColor || palette.accent || '#5E212B';
 
   const chapterStartPages = useMemo(() => {
     const map = new Map<string, number>();

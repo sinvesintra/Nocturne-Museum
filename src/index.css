@@ -5,20 +5,20 @@
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-abyss: #02030D;
-  --color-cobalt-wall: #04093B;
-  --color-ultramarine: #0B19B8;
-  --color-electric-cobalt: #2D4BFF;
-  --color-moon-ivory: #E4ECFA;
-  --color-slate-mist: #7F92BA;
-  --color-lichen-silver: #A8C9B8;
+  --color-abyss: #16080C;
+  --color-cobalt-wall: #3D1820;
+  --color-ultramarine: #8C3544;
+  --color-electric-cobalt: #8C3544;
+  --color-moon-ivory: #F5E4E7;
+  --color-slate-mist: #BA7F8D;
+  --color-lichen-silver: #E297A3;
 }
 
 @layer base {
   html,
   body {
-    background-color: #02030D;
-    color: #E4ECFA;
+    background-color: #16080C;
+    color: #F5E4E7;
     font-family: var(--font-sans);
     overflow-x: hidden;
     overscroll-behavior-y: none;
@@ -36,12 +36,12 @@
   }
 }
 
-/* Deep abyssal ultramarine gallery plaster gradient */
+/* Deep crimson rose gallery plaster gradient */
 .gallery-plaster {
-  background-color: #02030D;
+  background-color: #16080C;
   background-image:
-    radial-gradient(ellipse 65% 58% at 50% 18%, rgba(16, 36, 204, 0.28) 0%, rgba(5, 11, 74, 0.22) 48%, transparent 82%),
-    linear-gradient(180deg, #040833 0%, #020416 62%, #01020A 100%);
+    radial-gradient(ellipse 65% 58% at 50% 18%, rgba(140, 53, 68, 0.28) 0%, rgba(61, 24, 32, 0.22) 48%, transparent 82%),
+    linear-gradient(180deg, #3D1820 0%, #241014 62%, #16080C 100%);
 }
 
 /* Hide native scrollbar while preserving scroll */
@@ -53,20 +53,20 @@
   scrollbar-width: none;
 }
 
-/* Sleek indigo-dark scrollbar for drawers */
+/* Sleek dark scrollbar for drawers */
 .museum-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 .museum-scroll::-webkit-scrollbar-track {
-  background: #02030D;
+  background: #16080C;
 }
 .museum-scroll::-webkit-scrollbar-thumb {
-  background: rgba(127, 146, 186, 0.28);
+  background: rgba(186, 127, 141, 0.28);
   border-radius: 3px;
 }
 .museum-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(45, 75, 255, 0.65);
+  background: rgba(140, 53, 68, 0.65);
 }
 
 /* Deep museum ambient occlusion frame shadow */

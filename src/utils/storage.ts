@@ -5,10 +5,8 @@ import {
   GuestbookEntry,
 } from '../types/museum';
 import {
-  DEFAULT_ARTWORKS,
   DEFAULT_EXHIBITION,
   DEFAULT_GUESTBOOK,
-  DEFAULT_ROOMS,
 } from '../data/defaultExhibition';
 
 const DB_NAME = 'after_hours_museum_db';
@@ -24,7 +22,7 @@ const KEYS = {
   REMOTE_SYNCED_AT: 'remote_synced_at',
 } as const;
 
-const CURRENT_SCHEMA_VERSION = 7;
+const CURRENT_SCHEMA_VERSION = 11;
 const LS_FALLBACK_PREFIX = 'after_hours_museum_';
 const ACTIVE_ROOM_LS_KEY = 'fondation_nocturne_active_room';
 const SYNC_CORE_LS_KEY = 'fondation_nocturne_sync_core_v1';
@@ -33,6 +31,10 @@ const SYNC_GUESTBOOK_LS_KEY = 'fondation_nocturne_sync_guestbook_v1';
 const MAX_SYNC_ARTWORKS_CHARS = 1_800_000;
 
 const LEGACY_FAKE_ROOM_IDS = new Set(['room-sora', 'room-herbarium']);
+const LEGACY_EMPTY_DEFAULT_ROOM_IDS = new Set([
+  'room-laughs-best-gallery',
+  'room-elephanti-gallery',
+]);
 const LEGACY_FAKE_ARTWORK_IDS = new Set([
   'art-installation-prism',
   'art-nocturne-transit',
@@ -44,6 +46,11 @@ const LEGACY_FAKE_ARTWORK_IDS = new Set([
   'art-ember-archive',
   'art-video-botanical',
   'art-sculpture-coral',
+  'art-woven-vesica',
+  'art-obsidian-monolith',
+  'art-video-cobalt-portal',
+  'art-sculpture-vesica-totem',
+  'art-book-liber-nocturne',
 ]);
 const LEGACY_FAKE_GUESTBOOK_IDS = new Set(['guest-1', 'guest-2', 'guest-3']);
 
@@ -133,6 +140,32 @@ export interface SyncCachedMuseumState {
 
 const MAX_SYNC_CORE_CHARS = 1_800_000;
 
+export function sanitizeRoomAesthetic(r: ArtistRoom): ArtistRoom {
+  const normalizedTitle =
+    r.id === 'room-collective' && /ultramarine\s+sanctum/i.test(r.roomTitle ?? '')
+      ? 'Gallery I — Rose Sanctum'
+      : r.roomTitle;
+
+  if (r.aesthetic?.wallColor?.toLowerCase() === '#081242') {
+    return {
+      ...r,
+      roomTitle: r.id === 'room-collective' ? 'Gallery I — Rose Sanctum' : normalizedTitle,
+      aesthetic: {
+        ...r.aesthetic,
+        wallColor: '#8C3544',
+        floorColor: r.aesthetic.floorColor === '#070B1E' ? '#241014' : r.aesthetic.floorColor,
+        ceilingColor: r.aesthetic.ceilingColor === '#060B28' ? '#3D1820' : r.aesthetic.ceilingColor,
+        accentColor: r.aesthetic.accentColor === '#5A77E6' ? '#E297A3' : r.aesthetic.accentColor,
+        secondaryAccentColor: '#F5E4E7',
+      },
+    };
+  }
+  if (normalizedTitle !== r.roomTitle) {
+    return { ...r, roomTitle: normalizedTitle };
+  }
+  return r;
+}
+
 function writeSyncCore(rooms: ArtistRoom[], exhibition?: ExhibitionConfig): void {
   try {
     let resolvedExhibition = exhibition;
@@ -143,16 +176,17 @@ function writeSyncCore(rooms: ArtistRoom[], exhibition?: ExhibitionConfig): void
         resolvedExhibition = parsed?.exhibition;
       }
     }
+    const cleanRooms = rooms.map(sanitizeRoomAesthetic);
     const payload = JSON.stringify({
       schemaVersion: CURRENT_SCHEMA_VERSION,
-      rooms,
+      rooms: cleanRooms,
       exhibition: resolvedExhibition ?? DEFAULT_EXHIBITION,
       savedAt: Date.now(),
     });
     if (payload.length <= MAX_SYNC_CORE_CHARS) {
       window.localStorage.setItem(SYNC_CORE_LS_KEY, payload);
     } else {
-      const compactRooms = rooms.map((r) => ({
+      const compactRooms = cleanRooms.map((r) => ({
         ...r,
         aesthetic: {
           ...r.aesthetic,
@@ -188,7 +222,7 @@ function writeSyncExhibition(exhibition: ExhibitionConfig): void {
         return;
       }
     }
-    writeSyncCore(DEFAULT_ROOMS, exhibition);
+    writeSyncCore([], exhibition);
   } catch {
     // Ignore localStorage errors
   }
@@ -229,21 +263,23 @@ export function loadSyncMuseumState(): SyncCachedMuseumState | null {
       exhibition?: ExhibitionConfig;
     };
     if (
-      parsedCore.schemaVersion !== CURRENT_SCHEMA_VERSION ||
+      (parsedCore.schemaVersion ?? 1) < CURRENT_SCHEMA_VERSION ||
       !Array.isArray(parsedCore.rooms) ||
       parsedCore.rooms.length === 0
     ) {
       return null;
     }
 
+    const sanitizedRooms = parsedCore.rooms.map(sanitizeRoomAesthetic);
+
     let artworks: Artwork[] | null = null;
     try {
       const rawArtworks = window.localStorage.getItem(SYNC_ARTWORKS_LS_KEY);
       if (rawArtworks) {
         const parsedArtworks = JSON.parse(rawArtworks) as Artwork[];
-        if (Array.isArray(parsedArtworks) && parsedArtworks.length > 0) {
+        if (Array.isArray(parsedArtworks)) {
           artworks = parsedArtworks.map((a) =>
-            normalizeLoadedArtwork(a, parsedCore.rooms![0].id)
+            normalizeLoadedArtwork(a, sanitizedRooms[0]?.id ?? '')
           );
         }
       }
@@ -265,7 +301,7 @@ export function loadSyncMuseumState(): SyncCachedMuseumState | null {
     }
 
     return {
-      rooms: parsedCore.rooms,
+      rooms: sanitizedRooms,
       exhibition: parsedCore.exhibition ?? null,
       artworks,
       guestbook,
@@ -295,6 +331,11 @@ export async function persistRemoteSnapshot(snapshot: LoadedMuseumState): Promis
   writeSyncCore(snapshot.rooms, snapshot.exhibition);
   writeSyncArtworks(snapshot.artworks);
   writeSyncGuestbook(snapshot.guestbook);
+  try {
+    window.localStorage.setItem('fondation_nocturne_sync_timestamp', String(Date.now()));
+  } catch {
+    // Ignore
+  }
   await Promise.all([
     idbSet(KEYS.SCHEMA_VERSION, CURRENT_SCHEMA_VERSION),
     idbSet(KEYS.ROOMS, snapshot.rooms),
@@ -328,82 +369,46 @@ export async function loadMuseumState(): Promise<LoadedMuseumState> {
       idbGet<GuestbookEntry[]>(KEYS.GUESTBOOK),
     ]);
 
-  let rooms =
-    Array.isArray(storedRooms) && storedRooms.length > 0 ? storedRooms : DEFAULT_ROOMS;
+  let rooms: ArtistRoom[] = Array.isArray(storedRooms) ? storedRooms : [];
 
-  let artworks =
-    Array.isArray(storedArtworks) && storedArtworks.length > 0
-      ? storedArtworks.map((a) => normalizeLoadedArtwork(a, rooms[0].id))
-      : DEFAULT_ARTWORKS;
+  let artworks: Artwork[] = Array.isArray(storedArtworks)
+    ? storedArtworks.map((a) => normalizeLoadedArtwork(a, rooms[0]?.id ?? ''))
+    : [];
 
-  // Schema upgrade merging new seeded rooms, exclusive ownership flags, ceiling/chandelier defaults, and interactive book
+  // Schema upgrade: purge any baked-in placeholder rooms/artworks so Firestore is the sole source of truth
   if ((storedVersion ?? 1) < CURRENT_SCHEMA_VERSION) {
-    const cleanedRooms = rooms.filter((rm) => !LEGACY_FAKE_ROOM_IDS.has(rm.id));
-    const roomIds = new Set(cleanedRooms.map((r) => r.id));
+    try {
+      window.localStorage.removeItem('fondation_nocturne_deleted_rooms');
+      window.localStorage.removeItem(SYNC_CORE_LS_KEY);
+      window.localStorage.removeItem(SYNC_ARTWORKS_LS_KEY);
+    } catch {
+      // Ignore
+    }
+    const cleanedRooms = rooms.filter(
+      (rm) =>
+        !LEGACY_FAKE_ROOM_IDS.has(rm.id) &&
+        !LEGACY_EMPTY_DEFAULT_ROOM_IDS.has(rm.id) &&
+        rm.ownerUid !== 'RESERVED_SINVESINTRA'
+    );
 
-    const mergedRooms: ArtistRoom[] = cleanedRooms.map((rm): ArtistRoom => {
-      if (rm.id === 'room-collective') {
-        const upgradePreset = rm.aesthetic?.presetId === 'ultramarine-sanctum';
-        return {
-          ...rm,
-          ownerUid:
-            rm.ownerUid && rm.ownerUid !== 'RESERVED_SINVESINTRA'
-              ? rm.ownerUid
-              : 'RESERVED_SINVESINTRA',
-          ownerHandle: 'sinvesintra',
-          artistName: rm.artistName === 'Atelier Nocturne' ? 'sinvesintra' : rm.artistName,
-          isExclusiveSanctum: true,
-          isPublic: true,
-          aesthetic: upgradePreset
-            ? DEFAULT_ROOMS[0].aesthetic
-            : {
-                ...rm.aesthetic,
-                ceilingPattern: rm.aesthetic.ceilingPattern ?? 'coffered-caissons',
-                ceilingColor: rm.aesthetic.ceilingColor ?? rm.aesthetic.wallColor,
-              },
-        };
-      }
+    rooms = cleanedRooms.map((rm): ArtistRoom => {
+      const sanitized = sanitizeRoomAesthetic(rm);
       return {
-        ...rm,
+        ...sanitized,
         aesthetic: {
-          ...rm.aesthetic,
-          ceilingPattern: rm.aesthetic.ceilingPattern ?? 'coffered-caissons',
-          ceilingColor: rm.aesthetic.ceilingColor ?? rm.aesthetic.wallColor,
+          ...sanitized.aesthetic,
+          ceilingPattern: sanitized.aesthetic.ceilingPattern ?? 'coffered-caissons',
+          ceilingColor: sanitized.aesthetic.ceilingColor ?? sanitized.aesthetic.wallColor,
         },
       };
     });
-    DEFAULT_ROOMS.forEach((defRoom) => {
-      if (!roomIds.has(defRoom.id)) {
-        mergedRooms.push(defRoom);
-      }
-    });
-    rooms = mergedRooms;
 
-    const cleanedArtworks = artworks.filter(
-      (art) => !LEGACY_FAKE_ARTWORK_IDS.has(art.id) && !LEGACY_FAKE_ROOM_IDS.has(art.roomId)
+    artworks = artworks.filter(
+      (art) =>
+        !LEGACY_FAKE_ARTWORK_IDS.has(art.id) &&
+        !LEGACY_FAKE_ROOM_IDS.has(art.roomId) &&
+        art.ownerUid !== 'RESERVED_SINVESINTRA'
     );
-    const existingIds = new Set(cleanedArtworks.map((a) => a.id));
-    const mergedArtworks = [...cleanedArtworks];
-    DEFAULT_ARTWORKS.forEach((defArt) => {
-      if (!existingIds.has(defArt.id)) {
-        mergedArtworks.push(defArt);
-      } else {
-        const idx = mergedArtworks.findIndex((a) => a.id === defArt.id);
-        if (idx >= 0) {
-          mergedArtworks[idx] = {
-            ...mergedArtworks[idx],
-            roomId: defArt.roomId,
-            artist:
-              mergedArtworks[idx].artist === 'Atelier Nocturne'
-                ? defArt.artist
-                : mergedArtworks[idx].artist,
-            kind: mergedArtworks[idx].kind || defArt.kind,
-            placement: mergedArtworks[idx].placement || defArt.placement,
-          };
-        }
-      }
-    });
-    artworks = mergedArtworks;
 
     const cleanedGuestbook = Array.isArray(storedGuestbook)
       ? storedGuestbook.filter((entry) => !LEGACY_FAKE_GUESTBOOK_IDS.has(entry.id))
@@ -411,8 +416,8 @@ export async function loadMuseumState(): Promise<LoadedMuseumState> {
 
     const upgradedExhibition =
       !storedExhibition ||
-      /Fragments & Friends|Permanent & Resident Galleries/i.test(
-        `${storedExhibition.title} ${storedExhibition.curatorCredit}`
+      /Fragments & Friends|Permanent & Resident Galleries|Rose Sanctum & Registered/i.test(
+        `${storedExhibition.title} ${storedExhibition.subtitle} ${storedExhibition.curatorCredit}`
       )
         ? DEFAULT_EXHIBITION
         : storedExhibition;
@@ -425,8 +430,10 @@ export async function loadMuseumState(): Promise<LoadedMuseumState> {
       idbSet(KEYS.GUESTBOOK, cleanedGuestbook),
     ]);
 
-    writeSyncCore(rooms, upgradedExhibition);
-    writeSyncArtworks(artworks);
+    if (rooms.length > 0) {
+      writeSyncCore(rooms, upgradedExhibition);
+      writeSyncArtworks(artworks);
+    }
     writeSyncGuestbook(cleanedGuestbook);
 
     return {
@@ -443,14 +450,15 @@ export async function loadMuseumState(): Promise<LoadedMuseumState> {
       ? storedGuestbook
       : DEFAULT_GUESTBOOK;
 
-  if (Array.isArray(storedRooms) && storedRooms.length > 0) {
-    writeSyncCore(rooms, resolvedExhibition);
+  const cleanRooms = rooms.map(sanitizeRoomAesthetic);
+  if (cleanRooms.length > 0) {
+    writeSyncCore(cleanRooms, resolvedExhibition);
     writeSyncArtworks(artworks);
     writeSyncGuestbook(resolvedGuestbook);
   }
 
   return {
-    rooms,
+    rooms: cleanRooms,
     artworks,
     exhibition: resolvedExhibition,
     guestbook: resolvedGuestbook,
@@ -478,19 +486,24 @@ export async function saveGuestbook(entries: GuestbookEntry[]): Promise<void> {
 }
 
 export async function resetMuseumToDefault(): Promise<LoadedMuseumState> {
-  writeSyncCore(DEFAULT_ROOMS, DEFAULT_EXHIBITION);
-  writeSyncArtworks(DEFAULT_ARTWORKS);
-  writeSyncGuestbook(DEFAULT_GUESTBOOK);
+  try {
+    window.localStorage.removeItem(SYNC_CORE_LS_KEY);
+    window.localStorage.removeItem(SYNC_ARTWORKS_LS_KEY);
+    window.localStorage.removeItem(SYNC_GUESTBOOK_LS_KEY);
+    window.localStorage.removeItem(ACTIVE_ROOM_LS_KEY);
+  } catch {
+    // Ignore
+  }
   await Promise.all([
     idbSet(KEYS.SCHEMA_VERSION, CURRENT_SCHEMA_VERSION),
-    idbSet(KEYS.ROOMS, DEFAULT_ROOMS),
-    idbSet(KEYS.ARTWORKS, DEFAULT_ARTWORKS),
+    idbSet(KEYS.ROOMS, []),
+    idbSet(KEYS.ARTWORKS, []),
     idbSet(KEYS.EXHIBITION, DEFAULT_EXHIBITION),
     idbSet(KEYS.GUESTBOOK, DEFAULT_GUESTBOOK),
   ]);
   return {
-    rooms: DEFAULT_ROOMS,
-    artworks: DEFAULT_ARTWORKS,
+    rooms: [],
+    artworks: [],
     exhibition: DEFAULT_EXHIBITION,
     guestbook: DEFAULT_GUESTBOOK,
   };

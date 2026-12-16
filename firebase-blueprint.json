@@ -298,6 +298,11 @@
           "minLength": 0,
           "maxLength": 120
         },
+        "stamp": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
         "isPublic": {
           "type": "boolean"
         },
@@ -360,7 +365,7 @@
     },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/ArtistRoom" },
-      "description": "Exhibition gallery chambers with custom naming, architectural finishes, and strict ownerUid ownership. room-collective (Ultramarine Sanctum) is exclusively reserved for sinvesintra."
+      "description": "Exhibition gallery chambers with custom naming, architectural finishes, and strict ownerUid ownership. room-collective (Rose Sanctum) is exclusively reserved for sinvesintra."
     },
     "/artworks/{artworkId}": {
       "schema": { "$ref": "#/entities/Artwork" },

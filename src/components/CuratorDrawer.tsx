@@ -61,7 +61,7 @@ import {
 import { deriveRoomThemePalette } from '../utils/theme';
 import { getFrameContainerStyle, getMatPaddingClass } from './GalleryFrame';
 
-export type CuratorTab = 'compose' | 'arrange' | 'decor' | 'exhibition';
+export type CuratorTab = 'compose' | 'arrange' | 'decor' | 'exhibition' | 'analytics';
 
 interface CuratorDrawerProps {
   isOpen: boolean;
@@ -79,13 +79,24 @@ interface CuratorDrawerProps {
   defaultWing?: WingId;
   onSelectRoom: (roomId: string) => void;
   onSaveRoom: (room: ArtistRoom, isNew: boolean) => void;
-  onDeleteRoom: (roomId: string) => void;
+  onDeleteRoom: (roomId: string) => Promise<void>;
   onSaveArtwork: (artwork: Artwork, isNew: boolean) => void;
   onDeleteArtwork: (id: string) => void;
   onReorderArtworks: (nextArtworks: Artwork[]) => void;
   onUpdateExhibition: (config: ExhibitionConfig) => void;
   onExportBundle: () => void;
-  onImportBundle: (bundle: MuseumExportBundle) => void;
+  onImportBundle: (bundle: MuseumExportBundle) => Promise<void> | void;
+  localBackupBundle?: MuseumExportBundle | null;
+  onRestoreLocalBackup?: () => Promise<{
+    importedRooms: number;
+    importedArtworks: number;
+    importedGuestbook: number;
+  }>;
+  onMigrateFromFirestore?: () => Promise<{
+    importedRooms: number;
+    importedArtworks: number;
+    importedGuestbook: number;
+  }>;
   onResetDefault: () => void;
   onSetEditingArtwork: (artwork: Artwork | null) => void;
   onTransferRoomOwnership?: (
@@ -125,7 +136,7 @@ const SCULPTURE_PRESETS: { id: ProceduralSculpturePreset; label: string }[] = [
 
 const FRAME_OPTIONS: { id: FrameStyle; label: string }[] = [
   { id: 'antique-brass', label: 'Moonlit Brushed Pewter' },
-  { id: 'shou-sugi-ban', label: 'Charred Indigo Wood' },
+  { id: 'shou-sugi-ban', label: 'Charred Obsidian Wood' },
   { id: 'matte-obsidian', label: 'Matte Abyssal Frame' },
   { id: 'backlit-floating', label: 'Backlit Halo' },
 ];
@@ -133,7 +144,7 @@ const FRAME_OPTIONS: { id: FrameStyle; label: string }[] = [
 const MAT_OPTIONS: { id: MatStyle; label: string }[] = [
   { id: 'none', label: 'No Mat' },
   { id: 'cream', label: 'Moonlight Rag' },
-  { id: 'charcoal', label: 'Deep Indigo Mat' },
+  { id: 'charcoal', label: 'Deep Charcoal Mat' },
 ];
 
 const WALL_PATTERNS: { id: WallPatternStyle; label: string }[] = [
@@ -223,6 +234,9 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   onUpdateExhibition,
   onExportBundle,
   onImportBundle,
+  localBackupBundle,
+  onRestoreLocalBackup,
+  onMigrateFromFirestore,
   onResetDefault,
   onSetEditingArtwork,
   onTransferRoomOwnership,
@@ -245,6 +259,8 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const [transferNewUid, setTransferNewUid] = useState('');
   const [transferNewHandle, setTransferNewHandle] = useState('');
   const [transferringOwnership, setTransferringOwnership] = useState(false);
+  const [confirmTransfer, setConfirmTransfer] = useState(false);
+  const [migratingLegacyDb, setMigratingLegacyDb] = useState(false);
 
   // Artifact compose form state
   const [kind, setKind] = useState<ArtifactKind>('collage');
@@ -273,7 +289,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const [aspectRatio, setAspectRatio] = useState<'portrait' | 'landscape' | 'square'>(
     'portrait'
   );
-  const [bookCoverColor, setBookCoverColor] = useState('#1C2E5A');
+  const [bookCoverColor, setBookCoverColor] = useState('#5E212B');
   const [bookSubtitle, setBookSubtitle] = useState('');
   const [bookChapters, setBookChapters] = useState<BookChapter[]>([
     {
@@ -297,6 +313,8 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteRoomId, setConfirmDeleteRoomId] = useState<string | null>(null);
+  const [deletingRoom, setDeletingRoom] = useState(false);
 
   const palette = useMemo(
     () => deriveRoomThemePalette(themeAesthetic ?? activeRoom.aesthetic),
@@ -310,12 +328,31 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   }, [isOpen, initialTab, editingArtwork]);
 
   useEffect(() => {
+    if (rooms.length === 0 && activeTab === 'decor' && !creatingRoom) {
+      setCreatingRoom(true);
+      setRoomDraft({
+        ...activeRoom,
+        id: 'new',
+        artistName: artistAccount?.artistName ?? '',
+        roomTitle: '',
+        subtitle: 'Private Spatial Monograph',
+        curatorialStatement: '',
+        aesthetic: isFounder
+          ? ROOM_AESTHETIC_PRESETS[0].aesthetic
+          : ROOM_AESTHETIC_PRESETS[1].aesthetic,
+      });
+    }
+  }, [rooms.length, activeTab, creatingRoom, activeRoom, artistAccount?.artistName, isFounder]);
+
+  useEffect(() => {
     setExConfig(exhibition);
   }, [exhibition]);
 
   useEffect(() => {
     if (!creatingRoom) {
       setRoomDraft(activeRoom);
+      setConfirmDeleteRoomId(null);
+      setConfirmTransfer(false);
     }
   }, [activeRoom, creatingRoom]);
 
@@ -343,7 +380,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
       setHasVitrine(Boolean(editingArtwork.hasVitrine));
       setArtifactAccentColor(editingArtwork.accentColor ?? '');
       setAspectRatio(editingArtwork.aspectRatio ?? 'portrait');
-      setBookCoverColor(editingArtwork.bookCoverColor || '#1C2E5A');
+      setBookCoverColor(editingArtwork.bookCoverColor || '#5E212B');
       setBookSubtitle(editingArtwork.bookSubtitle ?? '');
       setBookChapters(
         editingArtwork.bookChapters && editingArtwork.bookChapters.length > 0
@@ -404,7 +441,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
     setModelUrl('');
     setArtifactAccentColor('');
     setAspectRatio('portrait');
-    setBookCoverColor(activeRoom.aesthetic.accentColor || '#1C2E5A');
+    setBookCoverColor(activeRoom.aesthetic.accentColor || '#5E212B');
     setBookSubtitle('');
     setBookChapters([
       {
@@ -614,7 +651,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
       return;
     }
     if (isUltramarineTitleBlocked(roomDraft.roomTitle, currentUser)) {
-      setFormError('The title "Ultramarine Sanctum" is exclusively reserved for sinvesintra.');
+      setFormError('The title "Rose Sanctum" is exclusively reserved for sinvesintra.');
       return;
     }
     const payload: ArtistRoom = {
@@ -690,6 +727,8 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setFormError(null);
+    setMigratingLegacyDb(true);
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as MuseumExportBundle;
@@ -697,12 +736,53 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
         setFormError('Invalid exhibition JSON file.');
         return;
       }
-      onImportBundle(parsed);
-      showNotice('Exhibition imported successfully.');
-    } catch {
-      setFormError('Could not parse the selected JSON file.');
+      await onImportBundle(parsed);
+      showNotice('Exhibition archive imported and synced.');
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Could not import the selected JSON file.'
+      );
     } finally {
+      setMigratingLegacyDb(false);
       if (jsonInputRef.current) jsonInputRef.current.value = '';
+    }
+  };
+
+  const handleTriggerFirestoreMigration = async () => {
+    if (!onMigrateFromFirestore) return;
+    setFormError(null);
+    setMigratingLegacyDb(true);
+    try {
+      const stats = await onMigrateFromFirestore();
+      showNotice(
+        `Migrated ${stats.importedRooms} galleries, ${stats.importedArtworks} artworks, and ${stats.importedGuestbook} ledger entries.`
+      );
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to migrate from old database.'
+      );
+    } finally {
+      setMigratingLegacyDb(false);
+    }
+  };
+
+  const handleTriggerLocalBackupRestore = async () => {
+    if (!onRestoreLocalBackup) return;
+    setFormError(null);
+    setMigratingLegacyDb(true);
+    try {
+      const stats = await onRestoreLocalBackup();
+      showNotice(
+        `Restored ${stats.importedRooms} galleries and ${stats.importedArtworks} artworks from browser backup.`
+      );
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to restore browser backup.'
+      );
+    } finally {
+      setMigratingLegacyDb(false);
     }
   };
 
@@ -806,6 +886,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                   { id: 'compose', label: editingArtwork ? 'Edit Accession' : 'Accession' },
                   { id: 'arrange', label: 'Sequence' },
                   { id: 'decor', label: 'Architecture' },
+                  { id: 'analytics', label: 'Analytics' },
                   { id: 'exhibition', label: 'Archive' },
                 ] as { id: CuratorTab; label: string }[]
               ).map((tab) => (
@@ -869,7 +950,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                   </div>
                   <p className="text-xs leading-relaxed" style={{ color: palette.mutedText }}>
                     {isExclusiveSanctumRoom(activeRoom)
-                      ? 'Gallery I — Ultramarine Sanctum is exclusively curated by sinvesintra. Inaugurate your own named gallery chamber to exhibit and manage your works.'
+                      ? 'Gallery I — Rose Sanctum is exclusively curated by sinvesintra. Inaugurate your own named gallery chamber to exhibit and manage your works.'
                       : 'Inaugurate your personal 360° gallery room before installing works.'}
                   </p>
                   <button
@@ -1912,7 +1993,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                       </div>
                       <p className="text-xs leading-relaxed" style={{ color: palette.mutedText }}>
                         {isExclusiveSanctumRoom(activeRoom)
-                          ? 'Gallery I — Ultramarine Sanctum can only be edited by sinvesintra. Select one of your galleries or inaugurate a new wing below.'
+                          ? 'Gallery I — Rose Sanctum can only be edited by sinvesintra. Select one of your galleries or inaugurate a new wing below.'
                           : 'You can inspect this room freely, or switch to your own gallery to customize architecture and naming.'}
                       </p>
                       <div className="flex flex-wrap gap-2">
@@ -2683,27 +2764,13 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                       >
                         {creatingRoom ? 'Inaugurate Gallery' : 'Apply Architecture'}
                       </button>
-
-                      {!creatingRoom &&
-                        rooms.length > 1 &&
-                        !isExclusiveSanctumRoom(activeRoom) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onDeleteRoom(activeRoom.id);
-                              showNotice('Gallery wing removed.');
-                            }}
-                            className="inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.12em] hover:text-red-500"
-                            style={{ color: palette.mutedText }}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Decommission Wing</span>
-                          </button>
-                        )}
                     </div>
                   )}
 
-                  {!creatingRoom && canEditActiveRoom && onTransferRoomOwnership && (
+                  {!creatingRoom &&
+                    canEditActiveRoom &&
+                    !isExclusiveSanctumRoom(activeRoom) &&
+                    onTransferRoomOwnership && (
                     <div
                       className="border-t pt-6 mt-6 space-y-4"
                       style={{ borderColor: palette.border }}
@@ -2753,50 +2820,257 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                             style={inputStyle}
                           />
                         </div>
-                        <button
-                          type="button"
-                          disabled={
-                            transferringOwnership ||
-                            !transferNewUid.trim() ||
-                            !transferNewHandle.trim()
-                          }
-                          onClick={async () => {
-                            if (
-                              !window.confirm(
-                                `Transfer ownership of "${activeRoom.roomTitle}" to "${transferNewHandle.trim()}"?`
-                              )
-                            )
-                              return;
-                            setTransferringOwnership(true);
-                            try {
-                              await onTransferRoomOwnership(
-                                activeRoom.id,
-                                transferNewUid.trim(),
-                                transferNewHandle.trim()
-                              );
-                              showNotice('Gallery ownership successfully transferred.');
-                              setTransferNewUid('');
-                              setTransferNewHandle('');
-                            } catch (err: any) {
-                              showNotice(`Transfer failed: ${err.message || err}`);
-                            } finally {
-                              setTransferringOwnership(false);
+                        {!confirmTransfer ? (
+                          <button
+                            type="button"
+                            disabled={
+                              transferringOwnership ||
+                              !transferNewUid.trim() ||
+                              !transferNewHandle.trim()
                             }
-                          }}
-                          className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] disabled:opacity-50"
-                          style={{
-                            backgroundColor: palette.accent,
-                            color: palette.accentText,
-                          }}
-                        >
-                          {transferringOwnership
-                            ? 'Transferring...'
-                            : 'Transfer Ownership'}
-                        </button>
+                            onClick={() => {
+                              setFormError(null);
+                              setConfirmTransfer(true);
+                            }}
+                            className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] disabled:opacity-50"
+                            style={{
+                              backgroundColor: palette.accent,
+                              color: palette.accentText,
+                            }}
+                          >
+                            Transfer Ownership
+                          </button>
+                        ) : (
+                          <div
+                            className="p-3.5 border space-y-3"
+                            style={{
+                              backgroundColor: palette.surface,
+                              borderColor: palette.border,
+                            }}
+                          >
+                            <p className="text-xs leading-relaxed" style={{ color: palette.text }}>
+                              Transfer ownership of &ldquo;{activeRoom.roomTitle}&rdquo; and its artworks to &ldquo;{transferNewHandle.trim()}&rdquo;?
+                            </p>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                disabled={transferringOwnership}
+                                onClick={async () => {
+                                  setFormError(null);
+                                  setTransferringOwnership(true);
+                                  try {
+                                    await onTransferRoomOwnership(
+                                      activeRoom.id,
+                                      transferNewUid.trim(),
+                                      transferNewHandle.trim()
+                                    );
+                                    showNotice('Gallery ownership successfully transferred.');
+                                    setTransferNewUid('');
+                                    setTransferNewHandle('');
+                                    setConfirmTransfer(false);
+                                  } catch (err: unknown) {
+                                    setFormError(
+                                      err instanceof Error
+                                        ? `Transfer failed: ${err.message}`
+                                        : 'Transfer failed.'
+                                    );
+                                    setConfirmTransfer(false);
+                                  } finally {
+                                    setTransferringOwnership(false);
+                                  }
+                                }}
+                                className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] disabled:opacity-50"
+                                style={{
+                                  backgroundColor: palette.accent,
+                                  color: palette.accentText,
+                                }}
+                              >
+                                {transferringOwnership ? 'Transferring...' : 'Confirm Transfer'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={transferringOwnership}
+                                onClick={() => setConfirmTransfer(false)}
+                                className="px-3 py-2 text-xs hover:opacity-80"
+                                style={{ color: palette.mutedText }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
+                  {!creatingRoom &&
+                    canEditActiveRoom &&
+                    !isExclusiveSanctumRoom(activeRoom) && (
+                      <div
+                        className="border-t pt-6 mt-6 space-y-4"
+                        style={{ borderColor: palette.border }}
+                      >
+                        <h3 className="text-[11px] uppercase tracking-[0.18em] text-red-400">
+                          Delete Gallery Wing
+                        </h3>
+                        <p
+                          className="text-xs leading-relaxed"
+                          style={{ color: palette.mutedText }}
+                        >
+                          Permanently delete this gallery wing and all artworks contained within it from the shared database.
+                        </p>
+                        {confirmDeleteRoomId !== activeRoom.id ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteRoomId(activeRoom.id)}
+                            className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] bg-red-600 text-white hover:bg-red-700 transition-colors"
+                          >
+                            Delete This Gallery
+                          </button>
+                        ) : (
+                          <div
+                            className="p-4 border space-y-3"
+                            style={{
+                              backgroundColor: palette.surface,
+                              borderColor: palette.border,
+                            }}
+                          >
+                            <p className="text-xs" style={{ color: palette.text }}>
+                              Permanently delete &ldquo;{activeRoom.roomTitle}&rdquo; for all visitors? This cannot be undone.
+                            </p>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                disabled={deletingRoom}
+                                onClick={async () => {
+                                  setFormError(null);
+                                  setDeletingRoom(true);
+                                  try {
+                                    await onDeleteRoom(activeRoom.id);
+                                    setConfirmDeleteRoomId(null);
+                                    showNotice('Gallery wing permanently deleted.');
+                                  } catch (err) {
+                                    setFormError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Failed to delete gallery from database.'
+                                    );
+                                  } finally {
+                                    setDeletingRoom(false);
+                                  }
+                                }}
+                                className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50"
+                              >
+                                {deletingRoom ? 'Deleting...' : 'Confirm Permanent Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingRoom}
+                                onClick={() => setConfirmDeleteRoomId(null)}
+                                className="px-3 py-2 text-xs hover:opacity-80"
+                                style={{ color: palette.mutedText }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                 </form>
+              )}
+
+              {activeTab === 'analytics' && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div
+                      className="p-4 border"
+                      style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+                    >
+                      <p
+                        className="text-[10px] font-mono uppercase tracking-[0.18em]"
+                        style={{ color: palette.secondaryAccent }}
+                      >
+                        Total Galleries
+                      </p>
+                      <p className="font-serif text-3xl mt-1" style={{ color: palette.text }}>
+                        {rooms.length}
+                      </p>
+                      <p className="text-[11px] mt-1" style={{ color: palette.mutedText }}>
+                        {rooms.filter((r) => canUserEditRoom(r, currentUser)).length} owned by you
+                      </p>
+                    </div>
+
+                    <div
+                      className="p-4 border"
+                      style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+                    >
+                      <p
+                        className="text-[10px] font-mono uppercase tracking-[0.18em]"
+                        style={{ color: palette.secondaryAccent }}
+                      >
+                        Total Masterworks
+                      </p>
+                      <p className="font-serif text-3xl mt-1" style={{ color: palette.text }}>
+                        {artworks.length}
+                      </p>
+                      <p className="text-[11px] mt-1" style={{ color: palette.mutedText }}>
+                        Across all exhibition wings
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className="p-5 border space-y-4"
+                    style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+                  >
+                    <h3
+                      className="text-[11px] uppercase tracking-[0.18em]"
+                      style={{ color: palette.secondaryAccent }}
+                    >
+                      Artifact Kind Breakdown
+                    </h3>
+                    <div className="space-y-2.5 text-xs">
+                      {ARTIFACT_KINDS.map((kind) => {
+                        const count = artworks.filter((a) => a.kind === kind.id).length;
+                        const pct = artworks.length > 0 ? Math.round((count / artworks.length) * 100) : 0;
+                        return (
+                          <div key={kind.id} className="space-y-1">
+                            <div className="flex justify-between" style={{ color: palette.text }}>
+                              <span>{kind.label}</span>
+                              <span className="font-mono">
+                                {count} ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-1 w-full bg-black/10 overflow-hidden">
+                              <div
+                                className="h-full transition-all duration-500"
+                                style={{
+                                  width: `${pct}%`,
+                                  backgroundColor: palette.secondaryAccent,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div
+                    className="p-5 border space-y-3"
+                    style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+                  >
+                    <h3
+                      className="text-[11px] uppercase tracking-[0.18em]"
+                      style={{ color: palette.secondaryAccent }}
+                    >
+                      Curatorial Engagement
+                    </h3>
+                    <p className="text-xs leading-relaxed" style={{ color: palette.mutedText }}>
+                      All exhibition wings and archival ledger signatures are synchronized with the shared cloud database and cached locally for faster reopening.
+                    </p>
+                  </div>
+                </div>
               )}
 
               {activeTab === 'exhibition' && (
@@ -2927,12 +3201,13 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
 
                       <button
                         type="button"
+                        disabled={migratingLegacyDb}
                         onClick={() => jsonInputRef.current?.click()}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 border text-xs uppercase tracking-[0.14em]"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 border text-xs uppercase tracking-[0.14em] disabled:opacity-50"
                         style={inputStyle}
                       >
                         <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Import JSON</span>
+                        <span>{migratingLegacyDb ? 'Importing...' : 'Import JSON'}</span>
                       </button>
                       <input
                         ref={jsonInputRef}
@@ -2944,6 +3219,61 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                     </div>
                   </div>
 
+                  {isFounder && (onMigrateFromFirestore || (localBackupBundle && onRestoreLocalBackup)) && (
+                    <div
+                      className="border-t pt-6 space-y-4"
+                      style={{ borderColor: palette.border }}
+                    >
+                      <h3
+                        className="text-[11px] uppercase tracking-[0.18em]"
+                        style={{ color: palette.secondaryAccent }}
+                      >
+                        Migrate Old Database
+                      </h3>
+                      <p
+                        className="text-xs leading-relaxed"
+                        style={{ color: palette.mutedText }}
+                      >
+                        Pull published galleries, artworks, and visitor ledger entries from the previous Firestore database into PostgreSQL. If Firestore&apos;s daily free read quota is currently exhausted, it resets at midnight Pacific—or export a JSON archive from any browser with cached data and import it above.
+                      </p>
+                      <div className="flex flex-wrap gap-3">
+                        {onMigrateFromFirestore && (
+                          <button
+                            type="button"
+                            disabled={migratingLegacyDb}
+                            onClick={() => void handleTriggerFirestoreMigration()}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] disabled:opacity-50"
+                            style={{
+                              backgroundColor: palette.accent,
+                              color: palette.accentText,
+                            }}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              {migratingLegacyDb
+                                ? 'Syncing Old Database...'
+                                : 'Sync from Old Firestore DB'}
+                            </span>
+                          </button>
+                        )}
+                        {localBackupBundle && onRestoreLocalBackup && (
+                          <button
+                            type="button"
+                            disabled={migratingLegacyDb}
+                            onClick={() => void handleTriggerLocalBackupRestore()}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 border text-xs uppercase tracking-[0.14em] disabled:opacity-50"
+                            style={inputStyle}
+                          >
+                            <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              Push Cached Browser Backup ({localBackupBundle.rooms?.length ?? 0} rooms, {localBackupBundle.artworks.length} works)
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="border-t pt-6" style={{ borderColor: palette.border }}>
                     {!confirmReset ? (
                       <button
@@ -2953,7 +3283,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         style={{ color: palette.mutedText }}
                       >
                         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Restore Original Collection</span>
+                        <span>Clear Local Cache &amp; Sync</span>
                       </button>
                     ) : (
                       <div
@@ -2964,7 +3294,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                         }}
                       >
                         <p className="text-xs" style={{ color: palette.text }}>
-                          Restore all default artist rooms, collages, videos, and 3D art?
+                          Clear this browser&apos;s cached gallery data and reload directly from the live database?
                         </p>
                         <div className="flex items-center gap-3">
                           <button
@@ -2972,7 +3302,7 @@ export const CuratorDrawer: React.FC<CuratorDrawerProps> = ({
                             onClick={() => {
                               onResetDefault();
                               setConfirmReset(false);
-                              showNotice('Default museum restored.');
+                              showNotice('Local cache cleared — syncing from database.');
                             }}
                             className="px-3.5 py-1.5 text-xs font-medium uppercase tracking-[0.12em]"
                             style={{

@@ -16,10 +16,9 @@ import {
   WingId,
 } from './types/museum';
 import {
-  DEFAULT_ARTWORKS,
   DEFAULT_EXHIBITION,
   DEFAULT_GUESTBOOK,
-  DEFAULT_ROOMS,
+  EMPTY_FALLBACK_ROOM,
   WHITE_CUBE_AESTHETIC,
 } from './data/defaultExhibition';
 import {
@@ -34,6 +33,7 @@ import {
   saveExhibitionConfig,
   saveGuestbook,
   saveRooms,
+  sanitizeRoomAesthetic,
   SyncCachedMuseumState,
 } from './utils/storage';
 import {
@@ -50,7 +50,9 @@ import {
   deleteRoomFromFirestore,
   fetchArtistAccount,
   fetchPublicMuseumData,
+  importArchiveBundleToCloudSql,
   isFounderUser,
+  migrateFromLegacyFirestore,
   saveArtworkToFirestore,
   saveExhibitionToFirestore,
   saveGuestbookToFirestore,
@@ -74,16 +76,16 @@ export default function App() {
   const initialSync = syncSnapshotRef.current;
 
   const [rooms, setRooms] = useState<ArtistRoom[]>(
-    () => initialSync?.rooms ?? DEFAULT_ROOMS
+    () => initialSync?.rooms ?? []
   );
   const [activeRoomId, setActiveRoomId] = useState<string>(() => {
     const savedId = getSavedActiveRoomId();
-    const pool = initialSync?.rooms ?? DEFAULT_ROOMS;
+    const pool = initialSync?.rooms ?? [];
     if (savedId && pool.some((r) => r.id === savedId)) return savedId;
-    return pool[0].id;
+    return pool[0]?.id ?? '';
   });
   const [artworks, setArtworks] = useState<Artwork[]>(
-    () => initialSync?.artworks ?? DEFAULT_ARTWORKS
+    () => initialSync?.artworks ?? []
   );
   const [exhibition, setExhibition] = useState<ExhibitionConfig>(
     () => initialSync?.exhibition ?? DEFAULT_EXHIBITION
@@ -92,6 +94,9 @@ export default function App() {
     () => initialSync?.guestbook ?? DEFAULT_GUESTBOOK
   );
   const [bootHydrated, setBootHydrated] = useState<boolean>(() => Boolean(initialSync));
+  const [remoteErrorReason, setRemoteErrorReason] = useState<'quota' | 'error' | null>(null);
+  const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
+  const [localBackupBundle, setLocalBackupBundle] = useState<MuseumExportBundle | null>(null);
 
   const remoteAppliedRef = useRef(false);
   const lastSyncMsRef = useRef(0);
@@ -140,29 +145,68 @@ export default function App() {
       return false;
     }
   });
+  const [tourActive, setTourActive] = useState<boolean>(false);
 
-  const refreshPublicMuseum = useCallback(async () => {
-    const remote = await fetchPublicMuseumData();
-    if (!remote) return;
+  useEffect(() => {
+    if (!tourActive) return;
+    const interval = window.setInterval(() => {
+      setRooms((currentRooms) => {
+        if (currentRooms.length === 0) return currentRooms;
+        setActiveRoomId((currentId) => {
+          const idx = currentRooms.findIndex((r) => r.id === currentId);
+          const nextIdx = (idx + 1) % currentRooms.length;
+          return currentRooms[nextIdx].id;
+        });
+        return currentRooms;
+      });
+      setViewMode('gallery');
+    }, 8000);
+    return () => window.clearInterval(interval);
+  }, [tourActive]);
+
+  const applyRemoteSnapshot = useCallback((remote: {
+    rooms: ArtistRoom[];
+    artworks: Artwork[];
+    exhibition: ExhibitionConfig;
+    guestbook: GuestbookEntry[];
+  }) => {
     remoteAppliedRef.current = true;
     lastSyncMsRef.current = Date.now();
-    setRooms(remote.rooms);
+
+    const cleanRemoteRooms = remote.rooms.map(sanitizeRoomAesthetic);
+    setRooms(cleanRemoteRooms);
+    setRemoteErrorReason(null);
+
     setActiveRoomId((curr) => {
-      const nextId = remote.rooms.some((r) => r.id === curr) ? curr : remote.rooms[0].id;
-      saveActiveRoomId(nextId);
+      const nextId = cleanRemoteRooms.some((r) => r.id === curr)
+        ? curr
+        : cleanRemoteRooms[0]?.id ?? '';
+      if (nextId) saveActiveRoomId(nextId);
       return nextId;
     });
+
     setArtworks(remote.artworks);
     setExhibition(remote.exhibition);
     setGuestbook(remote.guestbook);
     setBootHydrated(true);
-    void persistRemoteSnapshot({
-      rooms: remote.rooms,
-      artworks: remote.artworks,
-      exhibition: remote.exhibition,
-      guestbook: remote.guestbook,
-    });
+    if (cleanRemoteRooms.length > 0 || remote.artworks.length > 0) {
+      void persistRemoteSnapshot({
+        rooms: cleanRemoteRooms,
+        artworks: remote.artworks,
+        exhibition: remote.exhibition,
+        guestbook: remote.guestbook,
+      });
+    }
   }, []);
+
+  const refreshPublicMuseum = useCallback(async () => {
+    const result = await fetchPublicMuseumData();
+    if (!result.snapshot) {
+      setRemoteErrorReason(result.errorReason ?? 'error');
+      return;
+    }
+    applyRemoteSnapshot(result.snapshot);
+  }, [applyRemoteSnapshot]);
 
   const handleTransferOwnership = async (
     roomId: string,
@@ -184,23 +228,33 @@ export default function App() {
     const hasSyncCache = Boolean(syncSnapshotRef.current);
     const hasSyncArtworks = Boolean(syncSnapshotRef.current?.artworks);
 
-    const localLoadPromise =
-      !hasSyncCache || !hasSyncArtworks
-        ? loadMuseumState().then((localState) => {
-            if (!mounted || remoteAppliedRef.current) return;
-            if (!hasSyncCache) {
-              setRooms(localState.rooms);
-              setActiveRoomId((curr) =>
-                localState.rooms.some((r) => r.id === curr) ? curr : localState.rooms[0].id
-              );
-              setExhibition(localState.exhibition);
-              setGuestbook(localState.guestbook);
-            }
-            if (!hasSyncArtworks) {
-              setArtworks(localState.artworks);
-            }
-          })
-        : Promise.resolve();
+    const localLoadPromise = loadMuseumState().then((localState) => {
+      if (!mounted) return;
+      if (localState.rooms.length > 0 || localState.artworks.length > 0) {
+        setLocalBackupBundle({
+          version: 2,
+          exportedAt: new Date().toISOString(),
+          exhibition: localState.exhibition,
+          rooms: localState.rooms,
+          artworks: localState.artworks,
+          guestbook: localState.guestbook,
+        });
+      }
+      if (remoteAppliedRef.current) return;
+      if (!hasSyncCache) {
+        setRooms(localState.rooms);
+        setActiveRoomId((curr) =>
+          localState.rooms.some((r) => r.id === curr)
+            ? curr
+            : localState.rooms[0]?.id ?? ''
+        );
+        setExhibition(localState.exhibition);
+        setGuestbook(localState.guestbook);
+      }
+      if (!hasSyncArtworks) {
+        setArtworks(localState.artworks);
+      }
+    });
 
     const remotePromise = refreshPublicMuseum().then(() => {
       if (mounted) setBootHydrated(true);
@@ -222,30 +276,49 @@ export default function App() {
 
     const unsubscribeRealtime = subscribeToMuseumRealtime((remote) => {
       if (!mounted) return;
-      remoteAppliedRef.current = true;
-      lastSyncMsRef.current = Date.now();
-      setRooms(remote.rooms);
-      setActiveRoomId((curr) => {
-        const nextId = remote.rooms.some((r) => r.id === curr) ? curr : remote.rooms[0].id;
-        saveActiveRoomId(nextId);
-        return nextId;
-      });
-      setArtworks(remote.artworks);
-      setExhibition(remote.exhibition);
-      setGuestbook(remote.guestbook);
-      setBootHydrated(true);
-      void persistRemoteSnapshot({
-        rooms: remote.rooms,
-        artworks: remote.artworks,
-        exhibition: remote.exhibition,
-        guestbook: remote.guestbook,
-      });
+      applyRemoteSnapshot(remote);
     });
 
     return () => {
       mounted = false;
       unsubscribeRealtime();
       soundscapeEngine.stop();
+    };
+  }, [refreshPublicMuseum, applyRemoteSnapshot]);
+
+  // Same-browser cross-tab sync via storage events & throttled focus refresh for cross-browser updates (no polling)
+  useEffect(() => {
+    const handleStorageEvent = (e: StorageEvent) => {
+      if (
+        e.key === 'fondation_nocturne_sync_core_v1' ||
+        e.key === 'fondation_nocturne_sync_artworks_v1' ||
+        e.key === 'fondation_nocturne_sync_guestbook_v1'
+      ) {
+        const synced = loadSyncMuseumState();
+        if (synced && synced.rooms) {
+          setRooms(synced.rooms.map(sanitizeRoomAesthetic));
+          if (synced.artworks) setArtworks(synced.artworks);
+          if (synced.exhibition) setExhibition(synced.exhibition);
+          if (synced.guestbook) setGuestbook(synced.guestbook);
+        }
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastSyncMsRef.current > 5_000) {
+        void refreshPublicMuseum();
+      }
+    };
+
+    window.addEventListener('storage', handleStorageEvent);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.removeEventListener('storage', handleStorageEvent);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [refreshPublicMuseum]);
 
@@ -289,9 +362,11 @@ export default function App() {
   }, [refreshPublicMuseum]);
 
   const activeRoom = useMemo(
-    () => rooms.find((r) => r.id === activeRoomId) ?? rooms[0],
+    () => rooms.find((r) => r.id === activeRoomId) ?? rooms[0] ?? EMPTY_FALLBACK_ROOM,
     [rooms, activeRoomId]
   );
+
+  const hasRooms = rooms.length > 0;
 
   const effectiveActiveRoom = useMemo(
     () =>
@@ -324,8 +399,8 @@ export default function App() {
   );
 
   const canEditActiveRoom = useMemo(
-    () => canUserEditRoom(activeRoom, currentUser),
-    [activeRoom, currentUser]
+    () => (hasRooms ? canUserEditRoom(activeRoom, currentUser) : false),
+    [hasRooms, activeRoom, currentUser]
   );
 
   const palette = useMemo(
@@ -470,6 +545,7 @@ export default function App() {
 
   const handleSaveRoom = (saved: ArtistRoom, isNew: boolean) => {
     if (!currentUser || (!isNew && !canUserEditRoom(saved, currentUser))) return;
+    setActionErrorBanner(null);
     const next = isNew
       ? [...rooms, saved]
       : rooms.map((r) => (r.id === saved.id ? saved : r));
@@ -477,16 +553,28 @@ export default function App() {
     void saveRooms(next);
     setActiveRoomId(saved.id);
     saveActiveRoomId(saved.id);
-    void saveRoomToFirestore(saved, currentUser, isNew);
+    void saveRoomToFirestore(saved, currentUser, isNew)
+      .then(() => {
+        lastSyncMsRef.current = Date.now();
+      })
+      .catch((err) => {
+        setActionErrorBanner(
+          err instanceof Error ? err.message : 'Unable to save gallery chamber.'
+        );
+      });
   };
 
-  const handleDeleteRoom = (roomId: string) => {
+  const handleDeleteRoom = async (roomId: string): Promise<void> => {
     const target = rooms.find((r) => r.id === roomId);
-    if (!currentUser || !target || !canUserEditRoom(target, currentUser) || rooms.length <= 1) {
-      return;
+    if (!currentUser || !target || !canUserEditRoom(target, currentUser)) {
+      throw new Error('You do not have permission to delete this gallery.');
     }
+
+    setActionErrorBanner(null);
+    await deleteRoomFromFirestore(roomId);
+
     const remainingRooms = rooms.filter((r) => r.id !== roomId);
-    const fallbackRoomId = remainingRooms[0].id;
+    const fallbackRoomId = remainingRooms[0]?.id ?? '';
     setRooms(remainingRooms);
     void saveRooms(remainingRooms);
 
@@ -500,13 +588,13 @@ export default function App() {
       setActiveRoomId(fallbackRoomId);
       saveActiveRoomId(fallbackRoomId);
     }
-
-    void deleteRoomFromFirestore(roomId);
+    lastSyncMsRef.current = Date.now();
   };
 
   const handleSaveArtwork = (saved: Artwork, isNew: boolean) => {
     const targetRoom = rooms.find((r) => r.id === saved.roomId);
     if (!currentUser || !targetRoom || !canUserEditRoom(targetRoom, currentUser)) return;
+    setActionErrorBanner(null);
 
     const enriched: Artwork = {
       ...saved,
@@ -523,7 +611,15 @@ export default function App() {
       return next;
     });
 
-    void saveArtworkToFirestore(enriched, currentUser, isNew, nextIndex, targetRoom);
+    void saveArtworkToFirestore(enriched, currentUser, isNew, nextIndex, targetRoom)
+      .then(() => {
+        lastSyncMsRef.current = Date.now();
+      })
+      .catch((err) => {
+        setActionErrorBanner(
+          err instanceof Error ? err.message : 'Unable to save artwork changes.'
+        );
+      });
 
     if (!isNew) {
       setEditingArtwork(enriched);
@@ -537,6 +633,7 @@ export default function App() {
     const art = artworks.find((a) => a.id === id);
     const targetRoom = art ? rooms.find((r) => r.id === art.roomId) : undefined;
     if (!currentUser || !targetRoom || !canUserEditRoom(targetRoom, currentUser)) return;
+    setActionErrorBanner(null);
 
     setArtworks((prev) => {
       const next = prev.filter((item) => item.id !== id);
@@ -546,20 +643,42 @@ export default function App() {
     if (inspectedArtwork?.id === id) {
       setInspectedArtwork(null);
     }
-    void deleteArtworkFromFirestore(id);
+    void deleteArtworkFromFirestore(id)
+      .then(() => {
+        lastSyncMsRef.current = Date.now();
+      })
+      .catch((err) => {
+        setActionErrorBanner(
+          err instanceof Error ? err.message : 'Unable to remove artwork.'
+        );
+      });
   };
 
   const handleReorderArtworks = (nextArtworks: Artwork[]) => {
+    setActionErrorBanner(null);
     const withSort = nextArtworks.map((art, idx) => ({ ...art, sortOrder: idx + 1 }));
     setArtworks(withSort);
     void saveArtworks(withSort);
     if (!currentUser) return;
-    withSort.forEach((art, idx) => {
-      const rm = rooms.find((r) => r.id === art.roomId);
-      if (rm && canUserEditRoom(rm, currentUser)) {
-        void saveArtworkToFirestore(art, currentUser, false, idx + 1, rm);
-      }
-    });
+    const writes = withSort
+      .map((art, idx) => {
+        const rm = rooms.find((r) => r.id === art.roomId);
+        if (rm && canUserEditRoom(rm, currentUser)) {
+          return saveArtworkToFirestore(art, currentUser, false, idx + 1, rm);
+        }
+        return null;
+      })
+      .filter((p): p is Promise<void> => p !== null);
+
+    void Promise.all(writes)
+      .then(() => {
+        lastSyncMsRef.current = Date.now();
+      })
+      .catch((err) => {
+        setActionErrorBanner(
+          err instanceof Error ? err.message : 'Unable to save artwork order.'
+        );
+      });
   };
 
   const handleMoveArtwork = (id: string, direction: 'prev' | 'next') => {
@@ -567,6 +686,7 @@ export default function App() {
     if (!targetArt) return;
     const targetRoom = rooms.find((r) => r.id === targetArt.roomId);
     if (!currentUser || !targetRoom || !canUserEditRoom(targetRoom, currentUser)) return;
+    setActionErrorBanner(null);
 
     setArtworks((prev) => {
       const roomIndices: number[] = [];
@@ -586,8 +706,18 @@ export default function App() {
       copy[idxA] = itemB;
       copy[idxB] = itemA;
       void saveArtworks(copy);
-      void saveArtworkToFirestore(itemA, currentUser, false, idxB + 1, targetRoom);
-      void saveArtworkToFirestore(itemB, currentUser, false, idxA + 1, targetRoom);
+      void Promise.all([
+        saveArtworkToFirestore(itemA, currentUser, false, idxB + 1, targetRoom),
+        saveArtworkToFirestore(itemB, currentUser, false, idxA + 1, targetRoom),
+      ])
+        .then(() => {
+          lastSyncMsRef.current = Date.now();
+        })
+        .catch((err) => {
+          setActionErrorBanner(
+            err instanceof Error ? err.message : 'Unable to save artwork placement.'
+          );
+        });
       return copy;
     });
   };
@@ -605,19 +735,37 @@ export default function App() {
 
   const handleUpdateExhibition = (config: ExhibitionConfig) => {
     if (!currentUser || !isFounderUser(currentUser)) return;
+    setActionErrorBanner(null);
     setExhibition(config);
     void saveExhibitionConfig(config);
-    void saveExhibitionToFirestore(config, currentUser);
+    void saveExhibitionToFirestore(config, currentUser)
+      .then(() => {
+        lastSyncMsRef.current = Date.now();
+      })
+      .catch((err) => {
+        setActionErrorBanner(
+          err instanceof Error ? err.message : 'Unable to update exhibition details.'
+        );
+      });
   };
 
   const handleAddGuestbookEntry = (entry: GuestbookEntry) => {
     if (!currentUser) return;
+    setActionErrorBanner(null);
     setGuestbook((prev) => {
       const next = [entry, ...prev];
       void saveGuestbook(next);
       return next;
     });
-    void saveGuestbookToFirestore(entry, currentUser);
+    void saveGuestbookToFirestore(entry, currentUser)
+      .then(() => {
+        lastSyncMsRef.current = Date.now();
+      })
+      .catch((err) => {
+        setActionErrorBanner(
+          err instanceof Error ? err.message : 'Unable to save visitor ledger entry.'
+        );
+      });
   };
 
   const handleExportBundle = () => {
@@ -642,18 +790,30 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleImportBundle = (bundle: MuseumExportBundle) => {
-    const importedRooms =
-      Array.isArray(bundle.rooms) && bundle.rooms.length > 0
-        ? bundle.rooms
-        : DEFAULT_ROOMS;
+  const handleImportBundle = async (bundle: MuseumExportBundle): Promise<void> => {
+    const importedRooms = Array.isArray(bundle.rooms) ? bundle.rooms : [];
     const normalizedArts = bundle.artworks.map((a) =>
-      normalizeLoadedArtwork(a, importedRooms[0].id)
+      normalizeLoadedArtwork(a, importedRooms[0]?.id ?? '')
     );
 
+    const normalizedBundle: MuseumExportBundle = {
+      ...bundle,
+      rooms: importedRooms,
+      artworks: normalizedArts,
+    };
+
+    if (currentUser && isFounderUser(currentUser)) {
+      await importArchiveBundleToCloudSql(normalizedBundle, currentUser);
+      await refreshPublicMuseum();
+      setLocalBackupBundle(null);
+      setViewMode('gallery');
+      return;
+    }
+
     setRooms(importedRooms);
-    setActiveRoomId(importedRooms[0].id);
-    saveActiveRoomId(importedRooms[0].id);
+    const nextRoomId = importedRooms[0]?.id ?? '';
+    setActiveRoomId(nextRoomId);
+    saveActiveRoomId(nextRoomId);
     setExhibition(bundle.exhibition);
     setArtworks(normalizedArts);
     void saveRooms(importedRooms);
@@ -666,11 +826,30 @@ export default function App() {
     setViewMode('gallery');
   };
 
+  const handleMigrateFromFirestore = async () => {
+    if (!currentUser) {
+      throw new Error('Sign in as sinvesintra to migrate data from the old database.');
+    }
+    const stats = await migrateFromLegacyFirestore(currentUser);
+    await refreshPublicMuseum();
+    setLocalBackupBundle(null);
+    return stats;
+  };
+
+  const handleRestoreLocalBackup = async () => {
+    if (!currentUser || !localBackupBundle) {
+      throw new Error('No local browser backup found to migrate.');
+    }
+    const stats = await importArchiveBundleToCloudSql(localBackupBundle, currentUser);
+    await refreshPublicMuseum();
+    setLocalBackupBundle(null);
+    return stats;
+  };
+
   const handleResetDefault = () => {
     void resetMuseumToDefault().then((defaults) => {
       setRooms(defaults.rooms);
-      setActiveRoomId(defaults.rooms[0].id);
-      saveActiveRoomId(defaults.rooms[0].id);
+      setActiveRoomId('');
       setArtworks(defaults.artworks);
       setExhibition(defaults.exhibition);
       setGuestbook(defaults.guestbook);
@@ -702,7 +881,7 @@ export default function App() {
   );
 
   if (!bootHydrated) {
-    const loadingBg = whiteGalleryMode ? '#E6E3DC' : '#111114';
+    const loadingBg = whiteGalleryMode ? '#E6E3DC' : '#1E0C10';
     const loadingText = whiteGalleryMode ? '#18181B' : '#EAEAE6';
     return (
       <div
@@ -749,9 +928,80 @@ export default function App() {
         onToggleCuratorMode={handleToggleCuratorMode}
         currentUser={currentUser}
         artistAccount={artistAccount}
+        tourActive={tourActive}
+        onToggleGuidedTour={() => setTourActive((prev) => !prev)}
         onOpenAuthModal={handleOpenAuthModal}
         onSignOut={handleSignOut}
       />
+
+      {actionErrorBanner && (
+        <div
+          role="alert"
+          className="fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,32rem)] px-4 py-3 border shadow-2xl flex items-center justify-between gap-4 text-xs"
+          style={{
+            backgroundColor: palette.surfaceDeep,
+            borderColor: palette.accent,
+            color: palette.text,
+          }}
+        >
+          <span className="leading-snug">{actionErrorBanner}</span>
+          <button
+            type="button"
+            onClick={() => setActionErrorBanner(null)}
+            className="px-2 py-1 border text-[10px] uppercase tracking-[0.14em] shrink-0"
+            style={{ borderColor: palette.border, color: palette.mutedText }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {tourActive && (
+        <div
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-6 py-3 border shadow-2xl flex items-center gap-5 backdrop-blur-md"
+          style={{
+            backgroundColor: palette.surfaceDeep,
+            borderColor: palette.accent,
+            color: palette.text,
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="w-2.5 h-2.5 rounded-full animate-ping shrink-0"
+              style={{ backgroundColor: palette.accent }}
+            />
+            <span
+              className="text-xs uppercase tracking-[0.16em]"
+              style={{ color: palette.secondaryAccent }}
+            >
+              Cinematic Guided Tour · {effectiveActiveRoom.roomTitle}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const idx = rooms.findIndex((r) => r.id === effectiveActiveRoom.id);
+                const nextIdx = (idx + 1) % rooms.length;
+                setActiveRoomId(rooms[nextIdx].id);
+                setViewMode('gallery');
+              }}
+              className="px-3 py-1 text-[11px] uppercase tracking-[0.12em] border transition-opacity hover:opacity-80"
+              style={{ borderColor: palette.border, color: palette.text }}
+            >
+              Next Gallery
+            </button>
+            <button
+              type="button"
+              onClick={() => setTourActive(false)}
+              className="px-3 py-1 text-[11px] uppercase tracking-[0.12em] transition-opacity hover:opacity-90"
+              style={{ backgroundColor: palette.accent, color: palette.accentText }}
+            >
+              Exit Tour
+            </button>
+          </div>
+        </div>
+      )}
 
       <AnimatePresence mode="wait">
         {viewMode === 'entrance' ? (
@@ -780,6 +1030,80 @@ export default function App() {
               }}
               onOpenGuestbook={() => setGuestbookOpen(true)}
             />
+          </motion.div>
+        ) : !hasRooms ? (
+          <motion.div
+            key="view-empty"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="min-h-[100dvh] flex items-center justify-center px-6 pt-20 pb-12"
+          >
+            <div
+              className="max-w-lg w-full border p-8 text-center space-y-5"
+              style={{
+                backgroundColor: palette.surfaceDeep,
+                borderColor: palette.border,
+              }}
+            >
+              <p
+                className="text-[10px] font-mono uppercase tracking-[0.22em]"
+                style={{ color: palette.secondaryAccent }}
+              >
+                {remoteErrorReason === 'error'
+                  ? 'Connection Unavailable'
+                  : 'Exhibition Empty'}
+              </p>
+              <h2 className="font-serif text-3xl" style={{ color: palette.text }}>
+                {remoteErrorReason === 'error'
+                  ? 'Unable to Load Galleries'
+                  : 'No Galleries Published Yet'}
+              </h2>
+              <p className="text-xs leading-relaxed" style={{ color: palette.mutedText }}>
+                {remoteErrorReason === 'error'
+                  ? 'Could not load the gallery catalogue right now. Please try again shortly.'
+                  : 'There are currently no public galleries published. Sign in to inaugurate your first gallery chamber.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => void refreshPublicMuseum()}
+                  className="px-5 py-2.5 border text-xs uppercase tracking-[0.14em]"
+                  style={{ borderColor: palette.border, color: palette.text }}
+                >
+                  Retry Connection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (currentUser) {
+                      setCuratorInitialTab('decor');
+                      setCuratorDrawerOpen(true);
+                    } else {
+                      handleOpenAuthModal('register-room');
+                    }
+                  }}
+                  className="px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em]"
+                  style={{ backgroundColor: palette.accent, color: palette.accentText }}
+                >
+                  {currentUser ? 'Inaugurate First Gallery' : 'Artist Sign In'}
+                </button>
+                {currentUser && isFounderUser(currentUser) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCuratorInitialTab('exhibition');
+                      setCuratorDrawerOpen(true);
+                    }}
+                    className="px-5 py-2.5 border text-xs uppercase tracking-[0.14em]"
+                    style={{ borderColor: palette.border, color: palette.text }}
+                  >
+                    Migrate Old Database
+                  </button>
+                )}
+              </div>
+            </div>
           </motion.div>
         ) : (
           <motion.div
@@ -870,6 +1194,9 @@ export default function App() {
         onUpdateExhibition={handleUpdateExhibition}
         onExportBundle={handleExportBundle}
         onImportBundle={handleImportBundle}
+        localBackupBundle={localBackupBundle}
+        onRestoreLocalBackup={handleRestoreLocalBackup}
+        onMigrateFromFirestore={handleMigrateFromFirestore}
         onResetDefault={handleResetDefault}
         onSetEditingArtwork={(art) => {
           setEditingArtwork(art);

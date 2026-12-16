@@ -212,7 +212,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'authorUid', 'author', 'message', 'isPublic', 'createdAt'])
         && data.keys().hasOnly([
           'id', 'authorUid', 'author', 'message', 'favoriteArtworkTitle',
-          'roomTitle', 'isPublic', 'createdAt'
+          'roomTitle', 'stamp', 'isPublic', 'createdAt'
         ])
         && data.id is string && data.id == entryId && isValidId(data.id)
         && data.authorUid is string && data.authorUid == request.auth.uid
@@ -220,6 +220,7 @@ service cloud.firestore {
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
         && (!('favoriteArtworkTitle' in data) || (data.favoriteArtworkTitle is string && data.favoriteArtworkTitle.size() <= 140))
         && (!('roomTitle' in data) || (data.roomTitle is string && data.roomTitle.size() <= 120))
+        && (!('stamp' in data) || (data.stamp is string && data.stamp.size() <= 80))
         && data.isPublic is bool
         && data.createdAt is timestamp;
     }
@@ -294,7 +295,7 @@ service cloud.firestore {
         && (
           (roomId != 'room-collective'
             && incoming().isExclusiveSanctum == false
-            && !incoming().roomTitle.matches('(?i).*ultramarine\\s+sanctum.*'))
+            && !incoming().roomTitle.matches('(?i).*(ultramarine|rose)\\s+sanctum.*'))
           || isSinvesintra()
         );
       allow update: if isVerifiedUser()
@@ -314,13 +315,13 @@ service cloud.firestore {
             : (
                 (existing().ownerUid == request.auth.uid || isSinvesintra())
                 && incoming().ownerUid is string && incoming().ownerUid.size() >= 1
-                && (!incoming().roomTitle.matches('(?i).*ultramarine\\s+sanctum.*') || isSinvesintra())
+                && (!incoming().roomTitle.matches('(?i).*(ultramarine|rose)\\s+sanctum.*') || isSinvesintra())
               )
         );
       allow delete: if isVerifiedUser()
         && isValidId(roomId)
         && roomId != 'room-collective'
-        && existing().isExclusiveSanctum == false
+        && (!('isExclusiveSanctum' in resource.data) || existing().isExclusiveSanctum == false)
         && (existing().ownerUid == request.auth.uid || isSinvesintra());
     }
 

@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-[#111114] text-[#ECECEC] antialiased selection:bg-[#2D4BFF]/35 selection:text-[#EDF2FC]">
+  <body class="bg-[#1E0C10] text-[#ECECEC] antialiased selection:bg-[#8C3544]/35 selection:text-[#EDF2FC]">
     <script>
       (function () {
         try {
@@ -33,6 +33,9 @@
           var aes = room && room.aesthetic;
           if (!aes) return;
           var bg = aes.wallColor || aes.floorColor;
+          if (bg === '#081242' || bg === '#070B1E' || bg === '#060B28') {
+            bg = '#8C3544';
+          }
           if (typeof bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(bg)) {
             document.documentElement.style.backgroundColor = bg;
             document.body.style.backgroundColor = bg;

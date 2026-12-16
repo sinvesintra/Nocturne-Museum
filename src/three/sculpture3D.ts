@@ -607,7 +607,7 @@ function buildLecternBookGroup(
   track: <T extends { dispose: () => void }>(item: T) => T
 ): { root: THREE.Group; animate: (dt: number, elapsed: number) => void } {
   const root = new THREE.Group();
-  const coverColor = hexToNumber(artwork.bookCoverColor || aesthetic.accentColor || '#1C2E5A');
+  const coverColor = hexToNumber(artwork.bookCoverColor || aesthetic.accentColor || '#5E212B');
 
   const brassMat = track(
     new THREE.MeshStandardMaterial({

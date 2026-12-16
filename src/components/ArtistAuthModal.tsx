@@ -95,7 +95,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
     }
     if (isUltramarineTitleBlocked(roomTitle, currentUser)) {
       setErrorMsg(
-        'The title "Ultramarine Sanctum" is reserved exclusively for sinvesintra.'
+        'The title "Rose Sanctum" is reserved exclusively for sinvesintra.'
       );
       return;
     }
@@ -239,7 +239,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
                       <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
                         <strong style={{ color: palette.text }}>
-                          Gallery I — Ultramarine Sanctum
+                          Gallery I — Rose Sanctum
                         </strong>{' '}
                         remains exclusively reserved for{' '}
                         <span className="font-mono" style={{ color: palette.text }}>
@@ -334,7 +334,7 @@ export const ArtistAuthModal: React.FC<ArtistAuthModalProps> = ({
                         style={{ color: palette.mutedText }}
                       >
                         Note:{' '}
-                        <span style={{ color: palette.text }}>Ultramarine Sanctum</span>{' '}
+                        <span style={{ color: palette.text }}>Rose Sanctum</span>{' '}
                         is exclusive to sinvesintra.
                       </p>
                     )}

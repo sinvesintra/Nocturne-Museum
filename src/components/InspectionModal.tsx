@@ -14,7 +14,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { ArtistRoom, Artwork, FrameStyle } from '../types/museum';
-import { GALLERY_WINGS } from '../data/defaultExhibition';
+import { EMPTY_FALLBACK_ROOM, GALLERY_WINGS } from '../data/defaultExhibition';
 import { getFrameContainerStyle, getMatPaddingClass } from './GalleryFrame';
 import { SculptureInspectorCanvas } from './SculptureInspectorCanvas';
 import { InteractiveBookView } from './InteractiveBookView';
@@ -38,7 +38,7 @@ interface InspectionModalProps {
 
 const FRAME_LABELS: Record<FrameStyle, string> = {
   'antique-brass': 'Moonlit Brushed Pewter',
-  'shou-sugi-ban': 'Charred Indigo Wood',
+  'shou-sugi-ban': 'Charred Obsidian Wood',
   'matte-obsidian': 'Matte Abyssal Frame',
   'backlit-floating': 'Backlit Halo',
 };
@@ -86,7 +86,7 @@ export const InspectionModal: React.FC<InspectionModalProps> = ({
       : null;
 
   const activeRoom = useMemo(
-    () => rooms.find((r) => r.id === artwork?.roomId) ?? rooms[0],
+    () => rooms.find((r) => r.id === artwork?.roomId) ?? rooms[0] ?? EMPTY_FALLBACK_ROOM,
     [rooms, artwork?.roomId]
   );
 

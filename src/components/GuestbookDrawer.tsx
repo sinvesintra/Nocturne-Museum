@@ -30,6 +30,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
 }) => {
   const [author, setAuthor] = useState('');
   const [favoriteArtworkTitle, setFavoriteArtworkTitle] = useState('');
+  const [stamp, setStamp] = useState('★ Masterpiece');
   const [message, setMessage] = useState('');
 
   useEffect(() => {
@@ -54,6 +55,7 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
       author: author.trim(),
       roomTitle: activeRoom.roomTitle,
       favoriteArtworkTitle: favoriteArtworkTitle || undefined,
+      stamp: stamp || undefined,
       message: message.trim(),
       createdAt: new Date().toISOString(),
     });
@@ -246,6 +248,30 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                       className="block text-[11px] uppercase tracking-[0.14em] mb-1"
                       style={{ color: palette.mutedText }}
                     >
+                      Visitor Seal / Stamp
+                    </label>
+                    <select
+                      value={stamp}
+                      onChange={(e) => setStamp(e.target.value)}
+                      className="w-full px-3 py-2 border text-base sm:text-sm focus:outline-none"
+                      style={{
+                        backgroundColor: palette.bg,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      }}
+                    >
+                      <option value="★ Masterpiece">★ Masterpiece</option>
+                      <option value="🌹 Rose Sanctum">🌹 Rose Sanctum</option>
+                      <option value="💎 Exquisite">💎 Exquisite</option>
+                      <option value="🏛️ Architectural Wonder">🏛️ Architectural Wonder</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className="block text-[11px] uppercase tracking-[0.14em] mb-1"
+                      style={{ color: palette.mutedText }}
+                    >
                       Curatorial Commentary
                     </label>
                     <textarea
@@ -305,14 +331,28 @@ export const GuestbookDrawer: React.FC<GuestbookDrawerProps> = ({
                         }
                       >
                         <div className="flex items-baseline justify-between gap-3">
-                          <h3
-                            className="font-serif italic text-lg"
-                            style={{ color: palette.text }}
-                          >
-                            {entry.author}
-                          </h3>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <h3
+                              className="font-serif italic text-lg truncate"
+                              style={{ color: palette.text }}
+                            >
+                              {entry.author}
+                            </h3>
+                            {entry.stamp && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider border shrink-0"
+                                style={{
+                                  backgroundColor: palette.surface,
+                                  borderColor: palette.border,
+                                  color: palette.secondaryAccent,
+                                }}
+                              >
+                                {entry.stamp}
+                              </span>
+                            )}
+                          </div>
                           <time
-                            className="font-mono tabular-nums text-[10px]"
+                            className="font-mono tabular-nums text-[10px] shrink-0"
                             style={{ color: palette.mutedText }}
                           >
                             {formatNightTimestamp(entry.createdAt)}

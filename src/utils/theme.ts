@@ -11,7 +11,7 @@ function parseHex(hex: string): { r: number; g: number; b: number } {
       : clean.padEnd(6, '0').slice(0, 6);
   const num = parseInt(full, 16);
   if (Number.isNaN(num)) {
-    return { r: 4, g: 10, b: 71 };
+    return { r: 140, g: 53, b: 68 };
   }
   return {
     r: (num >> 16) & 255,
@@ -58,7 +58,7 @@ export function hexToRgba(hex: string, alpha: number): string {
 export function hexToNumber(hex: string): number {
   const clean = hex.replace('#', '').trim();
   const parsed = parseInt(clean, 16);
-  return Number.isNaN(parsed) ? 0x040a47 : parsed;
+  return Number.isNaN(parsed) ? 0x8c3544 : parsed;
 }
 
 export interface RoomThemePalette {

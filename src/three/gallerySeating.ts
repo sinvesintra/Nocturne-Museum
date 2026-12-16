@@ -16,7 +16,7 @@ function resolveVelvetHex(aesthetic: RoomAesthetic, lightMode: boolean): string 
     return aesthetic.presetId === 'parisian-stone' ? '#4A3237' : '#6A1B29';
   }
   const preset = aesthetic.presetId;
-  if (preset === 'ultramarine-sanctum') return '#16286B';
+  if (preset === 'ultramarine-sanctum') return '#7D1C2B';
   if (preset === 'moss-limestone' || preset === 'baroque-gallery') return '#183C2E';
   if (preset === 'vampire-salon') return '#5C0E1B';
   if (preset === 'renaissance-palazzo') return '#661A20';

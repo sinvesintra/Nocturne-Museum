@@ -1185,12 +1185,12 @@ export function createCharredWoodTexture(maxAnisotropy: number): THREE.CanvasTex
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#070B1E';
+  ctx.fillStyle = '#241014';
   ctx.fillRect(0, 0, 256, 256);
 
   for (let x = 0; x < 256; x += 2) {
-    const v = 10 + Math.floor(Math.sin(x * 0.22) * 5 + Math.random() * 8);
-    ctx.fillStyle = `rgb(${v}, ${v + 4}, ${v + 18})`;
+    const v = 14 + Math.floor(Math.sin(x * 0.22) * 5 + Math.random() * 8);
+    ctx.fillStyle = `rgb(${v + 12}, ${v + 4}, ${v + 6})`;
     ctx.fillRect(x, 0, 2, 256);
   }
 
@@ -1203,8 +1203,8 @@ export function createCharredWoodTexture(maxAnisotropy: number): THREE.CanvasTex
 }
 
 export function createWallSpotlightWashTexture(
-  accentColor = '#2D4BFF',
-  secondaryColor = '#D6E8FF'
+  accentColor = '#E297A3',
+  secondaryColor = '#F5E4E7'
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -1226,8 +1226,8 @@ export function createWallSpotlightWashTexture(
 }
 
 export function createLightBeamConeTexture(
-  accentColor = '#2D4BFF',
-  secondaryColor = '#DCE9FF'
+  accentColor = '#E297A3',
+  secondaryColor = '#F5E4E7'
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;

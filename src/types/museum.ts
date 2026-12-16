@@ -215,6 +215,7 @@ export interface GuestbookEntry {
   message: string;
   favoriteArtworkTitle?: string;
   roomTitle?: string;
+  stamp?: string;
   createdAt: string;
 }
 

@@ -46,7 +46,7 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 bg-[#2D4BFF] text-[#EDF2FC] text-xs font-medium uppercase tracking-[0.16em]"
+              className="px-5 py-2.5 bg-[#8C3544] text-[#EDF2FC] text-xs font-medium uppercase tracking-[0.16em]"
             >
               Reload Exhibition
             </button>

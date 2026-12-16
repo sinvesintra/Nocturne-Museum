@@ -34,31 +34,31 @@ export function getFrameContainerStyle(frameStyle: FrameStyle): {
         outerClass: 'p-[13px] sm:p-[16px]',
         outerStyle: {
           background:
-            'repeating-linear-gradient(90deg, #090E29 0px, #05081B 3px, #0D1438 6px, #040614 9px)',
+            'repeating-linear-gradient(90deg, #161214 0px, #0E0B0C 3px, #1D1719 6px, #0A0809 9px)',
           boxShadow:
-            'inset 0 1px 0 rgba(168, 201, 184, 0.12), inset 0 -2px 4px rgba(0, 0, 0, 0.9), 0 0 0 1px #02030D',
+            'inset 0 1px 0 rgba(226, 151, 163, 0.12), inset 0 -2px 4px rgba(0, 0, 0, 0.9), 0 0 0 1px #0D0B0C',
         },
-        innerRabbetClass: 'border border-[#1A244D]',
+        innerRabbetClass: 'border border-[#241B1E]',
       };
     case 'matte-obsidian':
       return {
         outerClass: 'p-[9px] sm:p-[11px]',
         outerStyle: {
-          background: 'linear-gradient(160deg, #0D1336 0%, #030517 60%, #080D29 100%)',
+          background: 'linear-gradient(160deg, #1A1517 0%, #0D0B0C 60%, #141012 100%)',
           boxShadow:
-            'inset 0 1px 0 rgba(228, 236, 250, 0.14), 0 0 0 1px rgba(45, 75, 255, 0.22)',
+            'inset 0 1px 0 rgba(242, 232, 234, 0.12), 0 0 0 1px rgba(216, 122, 136, 0.22)',
         },
-        innerRabbetClass: 'border border-[#02030D]',
+        innerRabbetClass: 'border border-[#0D0B0C]',
       };
     case 'backlit-floating':
       return {
         outerClass: 'p-[2px]',
         outerStyle: {
-          background: 'linear-gradient(135deg, #2D4BFF 0%, #A8C9B8 100%)',
+          background: 'linear-gradient(135deg, #8C3544 0%, #E297A3 100%)',
           boxShadow:
-            '0 0 38px rgba(45, 75, 255, 0.35), 0 0 14px rgba(168, 201, 184, 0.25)',
+            '0 0 38px rgba(140, 53, 68, 0.35), 0 0 14px rgba(226, 151, 163, 0.25)',
         },
-        innerRabbetClass: 'border border-[#02030D]',
+        innerRabbetClass: 'border border-[#0D0B0C]',
       };
   }
 }
@@ -66,12 +66,12 @@ export function getFrameContainerStyle(frameStyle: FrameStyle): {
 export function getMatPaddingClass(matStyle: MatStyle): string {
   switch (matStyle) {
     case 'cream':
-      return 'p-5 sm:p-7 bg-[#DDE5F2] shadow-[inset_0_2px_6px_rgba(0,0,0,0.22)]';
+      return 'p-5 sm:p-7 bg-[#EFE8EA] shadow-[inset_0_2px_6px_rgba(0,0,0,0.22)]';
     case 'charcoal':
-      return 'p-5 sm:p-7 bg-[#060A24] shadow-[inset_0_2px_8px_rgba(0,0,0,0.75)]';
+      return 'p-5 sm:p-7 bg-[#141214] shadow-[inset_0_2px_8px_rgba(0,0,0,0.75)]';
     case 'none':
     default:
-      return 'p-0 bg-[#02030D]';
+      return 'p-0 bg-[#0D0B0C]';
   }
 }
 
